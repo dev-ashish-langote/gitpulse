@@ -1,0 +1,18 @@
+{
+  "name": "gitpulse",
+  "version": "0.2.0",
+  "private": false,
+  "description": "Local-first GitHub issue awareness for Claude Code",
+  "type": "module",
+  "bin": { "gitpulse": "./bin/gitpulse.js" },
+  "scripts": {
+    "serve": "node src/daemon.js",
+    "mcp": "node src/mcp-server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "zod": "^3.25.0"
+  },
+  "engines": { "node": ">=22.13" }
+}

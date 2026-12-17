@@ -1,0 +1,8 @@
+{
+  "name": "gitpulse",
+  "version": "0.2.0",
+  "description": "Local-first GitHub issue monitoring and change awareness for Claude Code.",
+  "author": { "name": "GitPulse contributors" },
+  "license": "MIT",
+  "keywords": ["github", "issues", "webhooks", "mcp", "monitoring", "sessions", "notifications"]
+}
