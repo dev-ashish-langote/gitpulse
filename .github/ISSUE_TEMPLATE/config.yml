@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/dev-ashish-langote/gitpulse/security/advisories/new
+    about: Please report security problems privately, not in a public issue.
+  - name: Setup and usage questions
+    url: https://github.com/dev-ashish-langote/gitpulse#readme
+    about: The README covers installation, settings, webhooks and troubleshooting.

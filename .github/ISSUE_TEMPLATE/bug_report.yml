@@ -1,0 +1,135 @@
+name: Bug report
+description: Something in GitPulse doesn't work as expected
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! **Security problem?** Don't use this form; report it privately instead (see CONTRIBUTING.md → Security).
+
+        **Before posting:** never paste a GitHub token or webhook secret. Also remove anything private from logs, such as names, titles or comments from private repositories.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, and what went wrong? Include exact error messages.
+      placeholder: "After a new comment on my assigned issue, the session never showed a GITPULSE ALERT…"
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest set of steps that shows the problem.
+      placeholder: |
+        1. Check out branch `123-fix-login` in a repo with a GitHub remote
+        2. Start a Claude Code session
+        3. Comment on issue #123
+        4. …
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of GitPulse?
+      multiple: true
+      options:
+        - Session alerts (hooks / context injection)
+        - Issue detection (branch, commits, prompts)
+        - Polling GitHub
+        - Webhooks
+        - Desktop notifications
+        - Daemon auto-start
+        - MCP tools / slash commands
+        - CLI (gitpulse config, webhook, …)
+        - Installation / plugin marketplace
+        - Other / not sure
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: GitPulse version or commit
+      description: The `version` in package.json, or `git rev-parse --short HEAD` in your clone.
+      placeholder: "0.2.0 (fd65f03)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - WSL
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: node
+    attributes:
+      label: Node.js version
+      description: Output of `node --version`. GitPulse needs 22.18 or newer.
+      placeholder: "v22.18.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: claude
+    attributes:
+      label: Where do you run Claude Code?
+      options:
+        - Terminal (CLI)
+        - Desktop app
+        - IDE extension (VS Code, JetBrains)
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install GitPulse?
+      options:
+        - From the GitHub marketplace (/plugin marketplace add dev-ashish-langote/gitpulse)
+        - From a local clone (/plugin marketplace add <path>)
+        - claude --plugin-dir
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: config
+    attributes:
+      label: Output of `gitpulse config list`
+      description: Run `node bin/gitpulse.ts config list` in your GitPulse folder. It never prints secrets.
+      render: text
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant lines from the daemon log
+      description: |
+        `~/.gitpulse/daemon.log` (on Windows `%USERPROFILE%\.gitpulse\daemon.log`). The lines around the problem are enough. **Remove anything private before posting.**
+      render: text
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots, other plugins you use, or anything you have already tried.

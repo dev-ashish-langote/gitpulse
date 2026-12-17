@@ -261,6 +261,10 @@ Shared types live in `src/types.ts`. The tests cover routing, independent acknow
 - A setting seems ignored: `gitpulse config list` shows whether an environment variable overrides it.
 - Plugin hooks don't show context: confirm the daemon is running and restart Claude Code after changing `.mcp.json` or hooks.
 
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, code guidelines and how to report a security problem privately, and use the [issue forms](https://github.com/dev-ashish-langote/gitpulse/issues/new/choose) to report bugs or suggest features.
+
 ## License
 
 GitPulse is open source under the [MIT License](LICENSE).
