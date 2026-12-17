@@ -83,13 +83,24 @@ node bin/gitpulse.js check
 
 ## Load the Claude Code plugin
 
-From the GitPulse directory:
+The repository is also a plugin marketplace (`.claude-plugin/marketplace.json`), so it can be installed like any other plugin.
+
+**Install it (terminal or desktop app).** In a Claude Code session, run:
+
+```text
+/plugin marketplace add C:/path/to/gitpulse
+/plugin install gitpulse@gitpulse
+```
+
+Use the folder where you cloned GitPulse (`./gitpulse` or `../gitpulse` relative paths also work). The shell equivalents are `claude plugin marketplace add <path>` and `claude plugin install gitpulse@gitpulse`. In the desktop app, after the marketplace has been added, GitPulse also appears in the plugin browser (**+** next to the prompt box → **Add plugins**). Installs are shared between the desktop app and the terminal.
+
+A local marketplace loads the plugin in place, not from a cached copy: run `npm install` in the GitPulse folder first, and code changes take effect in new sessions (or after `/reload-plugins`) without reinstalling.
+
+**Try it without installing** (terminal only), from the GitPulse directory:
 
 ```bash
 claude --plugin-dir .
-```
-
-Or install the plugin directory using your preferred Claude Code plugin installation workflow. The plugin's `.mcp.json` starts the local MCP stdio process and `hooks/hooks.json` registers the session hooks (Node scripts, so they work on Windows without bash or curl). The daemon is a separate long-running process and must already be running. If it is not, the hooks stay silent and never block Claude.
+``` The plugin's `.mcp.json` starts the local MCP stdio process and `hooks/hooks.json` registers the session hooks (Node scripts, so they work on Windows without bash or curl). The daemon is a separate long-running process and must already be running. If it is not, the hooks stay silent and never block Claude.
 
 Open as many Claude Code sessions as you like, in the same or different repositories. Each one registers itself.
 

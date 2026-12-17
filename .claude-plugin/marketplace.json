@@ -1,0 +1,13 @@
+{
+  "name": "gitpulse",
+  "description": "Local marketplace for the GitPulse Claude Code plugin.",
+  "owner": { "name": "GitPulse contributors" },
+  "plugins": [
+    {
+      "name": "gitpulse",
+      "source": "./",
+      "description": "Local-first GitHub issue monitoring: each Claude Code session is told automatically when its assigned issue changes.",
+      "version": "0.2.0"
+    }
+  ]
+}
