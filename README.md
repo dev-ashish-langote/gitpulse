@@ -52,7 +52,7 @@ Auto-detected issues are only polled while an active session is assigned to them
 
 ## Requirements
 
-- Node.js 22.13+ (for the built-in `node:sqlite`)
+- Node.js 22.18+ (runs the TypeScript sources directly and provides the built-in `node:sqlite`)
 - Claude Code
 - GitHub personal access token with read access to repository metadata and issues (for private repos)
 - Optional: `gh` CLI for inspecting issue details; `notify-send` (libnotify) on Linux for desktop notifications
@@ -76,9 +76,9 @@ npm run serve
 Keep this process running. In another terminal, test it:
 
 ```bash
-node bin/gitpulse.js watch https://github.com/OWNER/REPO/issues/123
-node bin/gitpulse.js status
-node bin/gitpulse.js check
+node bin/gitpulse.ts watch https://github.com/OWNER/REPO/issues/123
+node bin/gitpulse.ts status
+node bin/gitpulse.ts check
 ```
 
 ## Load the Claude Code plugin
@@ -187,12 +187,18 @@ Start the v0.2 daemon once. It imports `~/.gitpulse/state.json` into `gitpulse.d
 
 ## Development
 
+GitPulse is written in TypeScript, with no build step: Node runs the `.ts` files directly using its built-in type stripping, and `tsc` is only used to type-check.
+
 ```bash
 npm install
-npm test
+npm run check       # type-check (tsc) + tests
+npm run typecheck   # type-check only
+npm test            # tests only
 ```
 
-The tests cover routing, independent acknowledgements, recovery, migration, polling (using a fake GitHub), webhooks, the hook script and the MCP server over stdio.
+Because there is no compile step, the code must stick to TypeScript that Node can strip: no `enum`, `namespace` or constructor parameter properties (`erasableSyntaxOnly` in `tsconfig.json` enforces this), and relative imports use the `.ts` extension. On Node 22.18–23.5, Node prints an "experimental type stripping" warning on stderr; it is harmless, and newer Node versions don't print it.
+
+Shared types live in `src/types.ts`. The tests cover routing, independent acknowledgements, recovery, migration, polling (using a fake GitHub), webhooks, the hook script and the MCP server over stdio.
 
 ## Troubleshooting
 

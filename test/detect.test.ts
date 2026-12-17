@@ -4,8 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { parseRemote, issueNumbersFromBranch, refsFromText, detectIssues } from "../src/detect.js";
-import { parseIssueRef } from "../src/common.js";
+import { parseRemote, issueNumbersFromBranch, refsFromText, detectIssues } from "../src/detect.ts";
+import { parseIssueRef } from "../src/common.ts";
 
 test("parseRemote handles https, ssh and scp-style GitHub remotes", () => {
   assert.deepEqual(parseRemote("https://github.com/acme/app.git"), { owner: "acme", repo: "app" });
@@ -42,7 +42,7 @@ test("parseIssueRef accepts URLs and owner/repo#N", () => {
 
 test("detectIssues reads branch, remote and branch-only commits from a real git repo", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gitpulse-git-"));
-  const git = (...a) => execFileSync("git", a, { cwd: dir, stdio: "pipe", encoding: "utf8" });
+  const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, stdio: "pipe", encoding: "utf8" });
   git("init", "-q", "-b", "main");
   git("config", "user.email", "t@example.com"); git("config", "user.name", "t");
   git("config", "commit.gpgsign", "false");

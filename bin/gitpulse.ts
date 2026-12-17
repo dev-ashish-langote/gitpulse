@@ -2,11 +2,11 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { BASE_URL } from "../src/common.js";
+import { BASE_URL, errorMessage } from "../src/common.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const argv = process.argv.slice(2);
-const flag = name => {
+const flag = (name: string): string | undefined => {
   const i = argv.indexOf(name);
   if (i === -1) return undefined;
   const v = argv[i + 1];
@@ -16,7 +16,7 @@ const flag = name => {
 const session = flag("--session");
 const [cmd, ...args] = argv;
 
-function run(file, extra = []) {
+function run(file: string, extra: string[] = []): void {
   const p = spawn(process.execPath, [path.join(root, file), ...extra], { stdio: "inherit", env: process.env });
   p.on("exit", code => process.exit(code ?? 1));
 }
@@ -34,19 +34,21 @@ Commands:
 
 Set GITHUB_TOKEN before starting. Run "gitpulse serve" in a persistent terminal.`);
 };
-async function req(url, options = {}) {
-  const r = await fetch(`${BASE_URL}${url}`, { ...options, headers: { "content-type": "application/json", ...(options.headers || {}) } });
-  const j = await r.json(); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j;
+async function req(url: string, options: RequestInit = {}): Promise<unknown> {
+  const r = await fetch(`${BASE_URL}${url}`, { ...options, headers: { "content-type": "application/json" } });
+  const j = (await r.json()) as { error?: string };
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
 }
-const qs = (extra = {}) => {
+const qs = (extra: Record<string, string> = {}): string => {
   const p = new URLSearchParams(extra);
   if (session) p.set("session_id", session);
   const s = p.toString();
   return s ? `?${s}` : "";
 };
-const print = v => console.log(JSON.stringify(v, null, 2));
+const print = (v: unknown) => console.log(JSON.stringify(v, null, 2));
 try {
-  if (cmd === "serve") run("src/daemon.js");
+  if (cmd === "serve") run("src/daemon.ts");
   else if (cmd === "watch") {
     if (!args[0]) throw new Error("Usage: gitpulse watch https://github.com/owner/repo/issues/123");
     print(await req(`/watch${qs()}`, { method: "POST", body: JSON.stringify({ url: args[0] }) }));
@@ -58,4 +60,4 @@ try {
     if (!args[0]) throw new Error("Usage: gitpulse stop owner/repo#123");
     print(await req(`/watch${qs({ key: args[0] })}`, { method: "DELETE" }));
   } else usage();
-} catch (e) { console.error(e.message); process.exit(1); }
+} catch (e) { console.error(errorMessage(e)); process.exit(1); }

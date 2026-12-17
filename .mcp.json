@@ -2,7 +2,7 @@
   "mcpServers": {
     "gitpulse": {
       "command": "node",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/src/mcp-server.js"],
+      "args": ["${CLAUDE_PLUGIN_ROOT}/src/mcp-server.ts"],
       "env": {
         "GITPULSE_URL": "http://127.0.0.1:8787"
       }

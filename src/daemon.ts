@@ -1,8 +1,8 @@
-import { HOST, PORT, dbFile, stateFile, VERSION } from "./common.js";
-import { Store } from "./store.js";
-import { createApp } from "./app.js";
-import { createPoller } from "./poller.js";
-import { createNotifier } from "./notify.js";
+import { HOST, PORT, dbFile, stateFile, VERSION } from "./common.ts";
+import { Store } from "./store.ts";
+import { createApp } from "./app.ts";
+import { createPoller } from "./poller.ts";
+import { createNotifier } from "./notify.ts";
 
 const store = new Store(process.env.GITPULSE_DB || dbFile);
 const migrated = store.importJsonState(stateFile);
@@ -12,7 +12,7 @@ const notifier = createNotifier({ onSent: ids => store.markNotified(ids) });
 const pollOnce = createPoller(store, { onEvents: events => notifier.push(events) });
 const { server } = createApp({ store, notifier, pollOnce });
 
-server.on("error", e => {
+server.on("error", (e: NodeJS.ErrnoException) => {
   if (e.code === "EADDRINUSE") console.error(`[GitPulse] port ${PORT} is already in use — is another GitPulse daemon running?`);
   else console.error("[GitPulse] server error:", e.message);
   process.exit(1);

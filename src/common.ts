@@ -1,12 +1,13 @@
 import os from "node:os";
 import path from "node:path";
+import type { GithubGetResult, IssueRef } from "./types.ts";
 
 export const VERSION = "0.2.0";
 export const HOST = process.env.GITPULSE_HOST || "127.0.0.1";
 export const PORT = Number(process.env.GITPULSE_PORT || 8787);
 export const BASE_URL = process.env.GITPULSE_URL || `http://${HOST}:${PORT}`;
 
-export function expandHome(p) {
+export function expandHome(p: string): string {
   return p.replace(/^~(?=$|[\\/])/, os.homedir());
 }
 export const DATA_DIR = expandHome(process.env.GITPULSE_DATA_DIR || path.join(os.homedir(), ".gitpulse"));
@@ -14,34 +15,38 @@ export const DATA_DIR = expandHome(process.env.GITPULSE_DATA_DIR || path.join(os
 export const stateFile = path.join(DATA_DIR, "state.json");
 export const dbFile = path.join(DATA_DIR, "gitpulse.db");
 
-export function issueKey(owner, repo, number) {
+export function issueKey(owner: string, repo: string, number: number | string): string {
   return `${owner}/${repo}#${number}`.toLowerCase();
 }
 
 const NAME = "[A-Za-z0-9_.-]+";
 
-export function parseIssueUrl(value) {
-  let u;
+export function parseIssueUrl(value: string): Required<IssueRef> {
+  let u: URL;
   try { u = new URL(value); } catch { throw new Error("Provide a valid GitHub issue URL."); }
   if (u.hostname !== "github.com") throw new Error("Only github.com issue URLs are supported.");
   const m = u.pathname.match(new RegExp(`^/(${NAME})/(${NAME})/issues/(\\d+)/?$`));
   if (!m) throw new Error("Expected URL format: https://github.com/owner/repo/issues/123");
-  const repo = m[2].replace(/\.git$/, "");
-  return { owner: m[1], repo, number: Number(m[3]), url: `https://github.com/${m[1]}/${repo}/issues/${m[3]}` };
+  const [, owner = "", rawRepo = "", num = ""] = m;
+  const repo = rawRepo.replace(/\.git$/, "");
+  return { owner, repo, number: Number(num), url: `https://github.com/${owner}/${repo}/issues/${num}` };
 }
 
 /** Accepts an issue URL or "owner/repo#123". */
-export function parseIssueRef(value) {
-  const s = String(value || "").trim();
+export function parseIssueRef(value: unknown): Required<IssueRef> {
+  const s = String(value ?? "").trim();
   const m = s.match(new RegExp(`^(${NAME})/(${NAME})#(\\d+)$`));
-  if (m) return { owner: m[1], repo: m[2], number: Number(m[3]), url: `https://github.com/${m[1]}/${m[2]}/issues/${m[3]}` };
+  if (m) {
+    const [, owner = "", repo = "", num = ""] = m;
+    return { owner, repo, number: Number(num), url: `https://github.com/${owner}/${repo}/issues/${num}` };
+  }
   return parseIssueUrl(s);
 }
 
-export async function githubGet(url, etag) {
+export async function githubGet<T = unknown>(url: string, etag?: string | null): Promise<GithubGetResult<T>> {
   const token = process.env.GITHUB_TOKEN;
   if (!token) throw new Error("GITHUB_TOKEN is not set. Copy .env.example to .env and configure a GitHub token.");
-  const headers = {
+  const headers: Record<string, string> = {
     "Accept": "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
     "Authorization": `Bearer ${token}`,
@@ -54,11 +59,15 @@ export async function githubGet(url, etag) {
     const body = await res.text();
     throw new Error(`GitHub API ${res.status}: ${body.slice(0, 300)}`);
   }
-  return { data: await res.json(), etag: res.headers.get("etag") };
+  return { data: (await res.json()) as T, etag: res.headers.get("etag") };
 }
 
 /** Collapse whitespace, strip control characters and cap length for text shown to Claude or the desktop. */
-export function clean(text, max = 500) {
+export function clean(text: unknown, max = 500): string {
   const s = String(text ?? "").replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim();
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+export function errorMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
 }

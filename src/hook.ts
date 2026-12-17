@@ -1,13 +1,24 @@
-// Logic for the GitPulse Claude Code hook (entry point: hooks/gitpulse-hook.mjs).
-import { BASE_URL } from "./common.js";
-import { detectIssues } from "./detect.js";
+// Logic for the GitPulse Claude Code hook (entry point: hooks/gitpulse-hook.ts).
+import { BASE_URL } from "./common.ts";
+import { detectIssues } from "./detect.ts";
+import type { ClaudeHookInput, Detection, HookOutput, HookRequest } from "./types.ts";
+import type { DetectOptions } from "./detect.ts";
 
 const DETECT_ON = new Set(["SessionStart", "UserPromptSubmit"]);
 
-export async function runHook(input, { baseUrl = BASE_URL, detect = detectIssues, timeoutMs = 2500 } = {}) {
-  if (!input?.session_id || !input?.hook_event_name) return null;
+export interface RunHookOptions {
+  baseUrl?: string;
+  detect?: (opts: DetectOptions) => Detection;
+  timeoutMs?: number;
+}
+
+export async function runHook(
+  input: Partial<ClaudeHookInput> | null | undefined,
+  { baseUrl = BASE_URL, detect = detectIssues, timeoutMs = 2500 }: RunHookOptions = {}
+): Promise<HookOutput | null> {
+  if (!input?.session_id || !input.hook_event_name) return null;
   const event = input.hook_event_name;
-  const body = {
+  const body: HookRequest = {
     hook_event_name: event,
     session_id: input.session_id,
     cwd: input.cwd,
@@ -29,7 +40,6 @@ export async function runHook(input, { baseUrl = BASE_URL, detect = detectIssues
     signal: AbortSignal.timeout(timeoutMs)
   });
   if (!res.ok) return null;
-  const out = await res.json();
+  const out = (await res.json()) as HookOutput;
   return out && Object.keys(out).length ? out : null;
 }
-

@@ -3,22 +3,29 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Store } from "../src/store.js";
+import { Store } from "../src/store.ts";
+import type { NewEvent, RoutedEvent } from "../src/types.ts";
 
-const issue = n => ({ owner: "acme", repo: "app", number: n });
-const fakeClock = start => {
+const issue = (n: number) => ({ owner: "acme", repo: "app", number: n });
+const fakeClock = (start: string) => {
   let t = Date.parse(start);
   const clock = () => new Date(t).toISOString();
-  clock.advance = ms => { t += ms; };
+  clock.advance = (ms: number) => { t += ms; };
   return clock;
 };
+/** Record an event that must be new (not a duplicate). */
+function record(s: Store, e: NewEvent): RoutedEvent {
+  const r = s.recordEvent(e);
+  assert.ok(r, "event should be recorded");
+  return r;
+}
 const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "gitpulse-test-"));
 
 test("events are routed only to sessions assigned to the affected issue", () => {
   const s = new Store(":memory:");
   s.upsertSession({ id: "A" }); s.upsertSession({ id: "B" }); s.upsertSession({ id: "C" });
   s.subscribe("A", issue(1)); s.subscribe("B", issue(2)); s.subscribe("C", issue(1));
-  const e = s.recordEvent({ issueKey: "acme/app#1", type: "new_comment", summary: "hi", externalId: "c1", source: "poll" });
+  const e = record(s, { issueKey: "acme/app#1", type: "new_comment", summary: "hi", externalId: "c1", source: "poll" });
   assert.deepEqual(e.recipients.sort(), ["A", "C"]);
   assert.equal(s.sessionEvents("A").length, 1);
   assert.equal(s.sessionEvents("B").length, 0);
@@ -29,7 +36,7 @@ test("acknowledging in one session does not consume another session's notificati
   const s = new Store(":memory:");
   s.upsertSession({ id: "A" }); s.upsertSession({ id: "B" });
   s.subscribe("A", issue(1)); s.subscribe("B", issue(1));
-  const e = s.recordEvent({ issueKey: "acme/app#1", type: "new_comment", summary: "x", externalId: "c1", source: "poll" });
+  const e = record(s, { issueKey: "acme/app#1", type: "new_comment", summary: "x", externalId: "c1", source: "poll" });
   assert.equal(s.ackSession("A"), 1);
   assert.equal(s.sessionEvents("A").length, 0);
   assert.deepEqual(s.sessionEvents("B").map(x => x.id), [e.id]);
@@ -51,7 +58,7 @@ test("duplicate fingerprints are stored once", () => {
 
 test("events with no active recipient are handed to the next session that takes the issue", () => {
   const s = new Store(":memory:");
-  const e = s.recordEvent({ issueKey: "acme/app#7", type: "issue_updated", summary: "closed", externalId: "i1", source: "poll" });
+  const e = record(s, { issueKey: "acme/app#7", type: "issue_updated", summary: "closed", externalId: "i1", source: "poll" });
   assert.deepEqual(e.recipients, []);
   s.upsertSession({ id: "late" });
   const r = s.subscribe("late", issue(7), "branch");
@@ -63,8 +70,8 @@ test("pending events of an ended session are recovered by a new session; acked o
   const s = new Store(":memory:");
   s.upsertSession({ id: "old" });
   s.subscribe("old", issue(3));
-  const kept = s.recordEvent({ issueKey: "acme/app#3", type: "new_comment", summary: "unread", externalId: "c1", source: "poll" });
-  const done = s.recordEvent({ issueKey: "acme/app#3", type: "new_comment", summary: "read", externalId: "c2", source: "poll" });
+  const kept = record(s, { issueKey: "acme/app#3", type: "new_comment", summary: "unread", externalId: "c1", source: "poll" });
+  const done = record(s, { issueKey: "acme/app#3", type: "new_comment", summary: "read", externalId: "c2", source: "poll" });
   s.ackSession("old", [done.id]);
   s.endSession("old");
   s.upsertSession({ id: "new" });
@@ -86,7 +93,7 @@ test("sessions expire after the TTL and stop receiving events", () => {
   s.upsertSession({ id: "A" }); s.subscribe("A", issue(1));
   clock.advance(2 * 3600_000);
   assert.equal(s.isSessionActive("A"), false);
-  const e = s.recordEvent({ issueKey: "acme/app#1", type: "x", summary: "x", externalId: "1", source: "poll" });
+  const e = record(s, { issueKey: "acme/app#1", type: "x", summary: "x", externalId: "1", source: "poll" });
   assert.deepEqual(e.recipients, []);
   s.touchSession("A");
   assert.equal(s.isSessionActive("A"), true);
@@ -125,7 +132,7 @@ test("resolveSession matches by working directory", () => {
   const s = new Store(":memory:");
   s.upsertSession({ id: "A", cwd: path.resolve("/work/one") });
   s.upsertSession({ id: "B", cwd: path.resolve("/work/two") });
-  assert.equal(s.resolveSession(path.resolve("/work/two")).session.id, "B");
+  assert.equal(s.resolveSession(path.resolve("/work/two")).session?.id, "B");
   assert.equal(s.resolveSession(path.resolve("/elsewhere")).session, null);
 });
 
@@ -134,11 +141,11 @@ test("data survives closing and reopening the database (daemon restart)", () => 
   const file = path.join(dir, "gitpulse.db");
   let s = new Store(file);
   s.upsertSession({ id: "A" }); s.subscribe("A", issue(1));
-  const e = s.recordEvent({ issueKey: "acme/app#1", type: "new_comment", summary: "x", externalId: "c1", source: "poll" });
+  const e = record(s, { issueKey: "acme/app#1", type: "new_comment", summary: "x", externalId: "c1", source: "poll" });
   s.close();
   s = new Store(file);
   assert.deepEqual(s.sessionEvents("A").map(x => x.id), [e.id]);
-  assert.equal(s.listWatches()[0].key, "acme/app#1");
+  assert.equal(s.listWatches()[0]?.key, "acme/app#1");
   s.close();
   fs.rmSync(dir, { recursive: true, force: true });
 });

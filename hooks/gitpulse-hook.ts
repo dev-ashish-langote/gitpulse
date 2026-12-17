@@ -3,12 +3,13 @@
 // Reads the hook input from stdin, registers the session and detected issues with the local daemon,
 // and prints whatever context the daemon has for *this* session. It never blocks Claude: if the
 // daemon is down or anything fails it exits 0 silently.
-import { runHook } from "../src/hook.js";
+import { runHook } from "../src/hook.ts";
+import type { ClaudeHookInput } from "../src/types.ts";
 
-const chunks = [];
-for await (const c of process.stdin) chunks.push(c);
+const chunks: Buffer[] = [];
+for await (const c of process.stdin) chunks.push(c as Buffer);
 try {
-  const out = await runHook(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+  const out = await runHook(JSON.parse(Buffer.concat(chunks).toString("utf8")) as ClaudeHookInput);
   if (out) process.stdout.write(JSON.stringify(out));
 } catch { /* daemon unavailable or bad input: stay silent */ }
 process.exit(0);

@@ -1,27 +1,50 @@
 // GitPulse local HTTP API: sessions, routing, webhooks and hook context.
-import http from "node:http";
+import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import crypto from "node:crypto";
-import { issueKey, parseIssueRef, clean, VERSION, HOST } from "./common.js";
-import { snapshotIssue, describeChanges } from "./poller.js";
+import { issueKey, parseIssueRef, clean, errorMessage, VERSION, HOST } from "./common.ts";
+import { snapshotIssue, describeChanges, type PollOnce } from "./poller.ts";
+import type { Store } from "./store.ts";
+import type {
+  DetectedRef, GitPulseEvent, GithubWebhookPayload, HookOutput, HookRequest, Notifier, RoutedEvent, Session
+} from "./types.ts";
 
-const json = (res, status, value) => {
+class HttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}
+
+const json = (res: ServerResponse, status: number, value: unknown): void => {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
   res.end(JSON.stringify(value));
 };
 
-async function readBody(req, max = 1_000_000) {
-  const chunks = []; let size = 0;
-  for await (const c of req) { size += c.length; if (size > max) throw httpError(413, "Request too large"); chunks.push(c); }
+async function readBody(req: IncomingMessage, max = 1_000_000): Promise<Buffer> {
+  const chunks: Buffer[] = []; let size = 0;
+  for await (const c of req) {
+    const chunk = c as Buffer;
+    size += chunk.length;
+    if (size > max) throw new HttpError(413, "Request too large");
+    chunks.push(chunk);
+  }
   return Buffer.concat(chunks);
 }
-async function readJson(req) {
+
+/** Request bodies are untrusted: fields are read defensively, so they are typed as optional unknowns. */
+type JsonBody = Record<string, unknown>;
+
+async function readJson(req: IncomingMessage): Promise<JsonBody> {
   const raw = (await readBody(req)).toString("utf8");
   if (!raw.trim()) return {};
-  try { return JSON.parse(raw); } catch { throw httpError(400, "Invalid JSON body"); }
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { throw new HttpError(400, "Invalid JSON body"); }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new HttpError(400, "Expected a JSON object");
+  return parsed as JsonBody;
 }
-function httpError(status, message) { return Object.assign(new Error(message), { status }); }
 
-export function validSignature(raw, signature, secret = process.env.GITPULSE_WEBHOOK_SECRET) {
+const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+const strList = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : undefined);
+
+export function validSignature(raw: Buffer, signature: string | string[] | undefined, secret = process.env.GITPULSE_WEBHOOK_SECRET): boolean {
   if (!secret || typeof signature !== "string" || !signature.startsWith("sha256=")) return false;
   const expected = "sha256=" + crypto.createHmac("sha256", secret).update(raw).digest("hex");
   const a = Buffer.from(expected), b = Buffer.from(signature);
@@ -29,8 +52,8 @@ export function validSignature(raw, signature, secret = process.env.GITPULSE_WEB
 }
 
 const LOCAL_HOSTNAMES = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
-/** Blocks DNS-rebinding: a browser tab on evil.example resolving to 127.0.0.1 sends Host: evil.example. */
-function allowedHost(hostHeader) {
+/** Blocks DNS rebinding: a browser tab on evil.example resolving to 127.0.0.1 sends Host: evil.example. */
+function allowedHost(hostHeader: string | undefined): boolean {
   if (!hostHeader) return false;
   const hostname = hostHeader.replace(/:\d+$/, "").toLowerCase();
   const extra = (process.env.GITPULSE_ALLOWED_HOSTS || "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
@@ -39,14 +62,14 @@ function allowedHost(hostHeader) {
 
 const EVENT_LIMIT_IN_CONTEXT = 20;
 
-export function formatEvents(events) {
+export function formatEvents(events: GitPulseEvent[]): string {
   const shown = events.slice(0, EVENT_LIMIT_IN_CONTEXT);
   const lines = shown.map(e => `- [${e.issueKey}] ${e.type} (${e.source}, ${e.createdAt}): ${clean(e.summary, 600)}${e.url ? ` <${e.url}>` : ""}`);
   if (events.length > shown.length) lines.push(`- …and ${events.length - shown.length} more; call gitpulse_check_updates to list them.`);
   return lines.join("\n");
 }
 
-function eventsContext(sessionId, events) {
+function eventsContext(sessionId: string, events: GitPulseEvent[]): string {
   return [
     `GITPULSE ALERT: ${events.length} new update(s) on GitHub issue(s) assigned to this Claude Code session:`,
     "<gitpulse-events>",
@@ -58,7 +81,7 @@ function eventsContext(sessionId, events) {
   ].join("\n");
 }
 
-function sessionIntro(session) {
+function sessionIntro(session: Session): string {
   const subs = session.subscriptions;
   const list = subs.length
     ? subs.map(s => `${s.key}${s.title ? ` "${clean(s.title, 80)}"` : ""} (${s.source})`).join(", ")
@@ -66,35 +89,51 @@ function sessionIntro(session) {
   return `GitPulse is monitoring GitHub issues for this session. GitPulse session_id: ${session.id} — pass it to gitpulse_* MCP tools. Assigned issues: ${list}.`;
 }
 
-/**
- * @param {{ store: import("./store.js").Store, notifier?: { push(events): void }, pollOnce?: () => Promise<any>,
- *           autoDetect?: boolean, stopHook?: boolean }} deps
- */
-export function createApp({ store, notifier = { push() {} }, pollOnce = async () => [], autoDetect, stopHook } = {}) {
-  autoDetect ??= process.env.GITPULSE_AUTO_DETECT !== "0";
-  stopHook ??= process.env.GITPULSE_STOP_HOOK !== "0";
-  const emit = events => { const list = events.filter(Boolean); if (list.length) notifier.push(list); return list; };
+export interface AppDeps {
+  store: Store;
+  notifier?: Notifier;
+  pollOnce?: PollOnce;
+  autoDetect?: boolean;
+  stopHook?: boolean;
+}
+
+export interface WebhookResult {
+  ignored?: true | string;
+  issue?: string;
+  event?: string;
+  recorded?: number;
+  routedTo?: number;
+}
+
+export function createApp({ store, notifier = { push() {} }, pollOnce = async () => [], autoDetect, stopHook }: AppDeps) {
+  const detectEnabled = autoDetect ?? process.env.GITPULSE_AUTO_DETECT !== "0";
+  const stopHookEnabled = stopHook ?? process.env.GITPULSE_STOP_HOOK !== "0";
+  const emit = (events: Array<RoutedEvent | null>): RoutedEvent[] => {
+    const list = events.filter((e): e is RoutedEvent => e !== null);
+    if (list.length) notifier.push(list);
+    return list;
+  };
 
   // ---------- webhooks ----------
-  function handleWebhookPayload(eventName, delivery, payload) {
+  function handleWebhookPayload(eventName: string | undefined, delivery: string | undefined, payload: GithubWebhookPayload): WebhookResult {
     const issue = payload.issue || payload.pull_request;
-    if (!issue || !payload.repository) return { ignored: true };
-    const owner = payload.repository.owner?.login;
-    const repo = payload.repository.name;
-    const key = issueKey(owner, repo, issue.number);
+    const owner = payload.repository?.owner?.login;
+    if (!issue || !payload.repository || !owner) return { ignored: true };
+    const key = issueKey(owner, payload.repository.name, issue.number);
     const watch = store.getWatch(key);
     if (!watch) return { ignored: "issue is not watched" };
     const action = payload.action || "";
-    const base = { issueKey: key, url: watch.url, source: "webhook" };
-    const events = [];
+    const base = { issueKey: key, url: watch.url, source: "webhook" as const };
+    const events: Array<RoutedEvent | null> = [];
 
     if (eventName === "issue_comment") {
-      const c = payload.comment || {};
-      const who = c.user?.login || "unknown";
-      if (action === "created") events.push(store.recordEvent({ ...base, url: c.html_url || watch.url, type: "new_comment", summary: `New comment by ${who}: ${clean(c.body, 500)}`, externalId: `comment:${c.id}` }));
-      else if (action === "edited") events.push(store.recordEvent({ ...base, url: c.html_url || watch.url, type: "comment_edited", summary: `Comment by ${who} edited: ${clean(c.body, 500)}`, externalId: `comment:${c.id}:${c.updated_at}` }));
-      else if (action === "deleted") events.push(store.recordEvent({ ...base, type: "comment_deleted", summary: `Comment by ${who} deleted`, externalId: `comment:${c.id}:deleted` }));
-      if (c.id && c.updated_at && action !== "deleted") {
+      const c = payload.comment;
+      const who = c?.user?.login || "unknown";
+      const url = c?.html_url || watch.url;
+      if (action === "created") events.push(store.recordEvent({ ...base, url, type: "new_comment", summary: `New comment by ${who}: ${clean(c?.body, 500)}`, externalId: `comment:${c?.id}` }));
+      else if (action === "edited") events.push(store.recordEvent({ ...base, url, type: "comment_edited", summary: `Comment by ${who} edited: ${clean(c?.body, 500)}`, externalId: `comment:${c?.id}:${c?.updated_at}` }));
+      else if (action === "deleted") events.push(store.recordEvent({ ...base, type: "comment_deleted", summary: `Comment by ${who} deleted`, externalId: `comment:${c?.id}:deleted` }));
+      if (c?.id && c.updated_at && action !== "deleted") {
         store.updateWatch(key, { seenComments: { ...watch.seenComments, [c.id]: c.updated_at } });
       }
     } else if (eventName === "issues") {
@@ -107,59 +146,61 @@ export function createApp({ store, notifier = { push() {} }, pollOnce = async ()
         const detail = payload.label?.name ? ` label "${payload.label.name}"` : payload.assignee?.login ? ` ${payload.assignee.login}` : "";
         events.push(store.recordEvent({ ...base, type: "issue_updated", summary: `Issue ${action}${detail}: ${clean(issue.title, 120)}`, externalId: delivery || `issues:${action}:${issue.updated_at}` }));
       }
-      store.updateWatch(key, { snapshot: snap, title: issue.title, state: issue.state });
+      store.updateWatch(key, { snapshot: snap, title: issue.title ?? null, state: issue.state ?? null });
     } else if (eventName === "pull_request_review") {
       events.push(store.recordEvent({ ...base, type: eventName, summary: `Pull request review ${action}: ${payload.review?.state || ""} by ${payload.review?.user?.login || "unknown"}`, externalId: delivery || `review:${payload.review?.id}:${action}` }));
     } else {
-      events.push(store.recordEvent({ ...base, type: eventName, summary: `${eventName} ${action}`.trim(), externalId: delivery || `${eventName}:${action}:${issue.updated_at}` }));
+      const type = eventName || "unknown";
+      events.push(store.recordEvent({ ...base, type, summary: `${type} ${action}`.trim(), externalId: delivery || `${type}:${action}:${issue.updated_at}` }));
     }
     const recorded = emit(events);
-    return { issue: key, event: eventName, recorded: recorded.length, routedTo: [...new Set(recorded.flatMap(e => e.recipients))].length };
+    return { issue: key, event: eventName, recorded: recorded.length, routedTo: new Set(recorded.flatMap(e => e.recipients)).size };
   }
 
-  async function handleWebhook(req, res) {
+  async function handleWebhook(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const raw = await readBody(req, 5_000_000);
     if (!validSignature(raw, req.headers["x-hub-signature-256"])) return json(res, 401, { error: "Invalid webhook signature or secret not configured" });
-    let payload;
-    try { payload = JSON.parse(raw.toString("utf8")); } catch { return json(res, 400, { error: "Invalid JSON payload" }); }
-    const result = handleWebhookPayload(req.headers["x-github-event"], req.headers["x-github-delivery"], payload);
+    let payload: GithubWebhookPayload;
+    try { payload = JSON.parse(raw.toString("utf8")) as GithubWebhookPayload; } catch { return json(res, 400, { error: "Invalid JSON payload" }); }
+    const result = handleWebhookPayload(str(req.headers["x-github-event"]), str(req.headers["x-github-delivery"]), payload);
     return json(res, 202, { accepted: true, ...result });
   }
 
   // ---------- sessions & hooks ----------
-  function subscribeDetected(sessionId, detected) {
-    const newly = [];
-    if (!autoDetect || !detected) return newly;
-    for (const ref of detected.refs || []) {
+  function subscribeDetected(sessionId: string, detected: HookRequest["detected"]): string[] {
+    const newly: string[] = [];
+    if (!detectEnabled || !detected) return newly;
+    const refs: DetectedRef[] = Array.isArray(detected.refs) ? detected.refs : [];
+    for (const ref of refs) {
       try {
         const r = store.subscribe(sessionId, ref, ref.source || "conversation");
         if (r.created) newly.push(r.watch.key);
       } catch { /* ignore malformed refs */ }
     }
     if (detected.branchScanned) {
-      const branchKeys = (detected.refs || []).filter(r => r.source === "branch").map(r => issueKey(r.owner, r.repo, r.number));
+      const branchKeys = refs.filter(r => r.source === "branch").map(r => issueKey(r.owner, r.repo, r.number));
       store.pruneAutoSubscriptions(sessionId, "branch", branchKeys);
     }
     return newly;
   }
 
-  function registerSession(input) {
+  function registerSession(input: Partial<HookRequest> & { sessionId?: string }): { id: string; newly: string[] } {
     const id = input.session_id || input.sessionId;
-    const d = input.detected || {};
-    store.upsertSession({ id, cwd: input.cwd, repo: d.repo, branch: d.branch, transcriptPath: input.transcript_path });
-    const newly = subscribeDetected(id, d);
-    return { id, newly };
+    if (!id) throw new HttpError(400, "session_id is required");
+    const d = input.detected;
+    store.upsertSession({ id, cwd: input.cwd, repo: d?.repo, branch: d?.branch, transcriptPath: input.transcript_path });
+    return { id, newly: subscribeDetected(id, d) };
   }
 
-  function hookResponse(input) {
+  function hookResponse(input: Partial<HookRequest>): HookOutput {
     const event = input.hook_event_name;
     const id = input.session_id;
-    if (!id) throw httpError(400, "session_id is required");
+    if (!id || typeof id !== "string") throw new HttpError(400, "session_id is required");
     if (event === "SessionEnd") { store.endSession(id); return {}; }
     const { newly } = registerSession(input);
-    const session = store.getSession(id);
+    const session = store.getSession(id)!;
     const pending = store.sessionEvents(id, { onlyUndelivered: true });
-    const parts = [];
+    const parts: string[] = [];
     if (event === "SessionStart") parts.push(sessionIntro(session));
     else if (newly.length) parts.push(`GitPulse now monitors ${newly.join(", ")} for this session (session_id: ${id}). Updates will be reported automatically.`);
     if (pending.length) parts.push(eventsContext(id, pending));
@@ -167,28 +208,26 @@ export function createApp({ store, notifier = { push() {} }, pollOnce = async ()
 
     if (event === "Stop") {
       // Only block when there is something new, and never twice in a row (prevents loops).
-      if (!pending.length || !stopHook || input.stop_hook_active) return {};
+      if (!pending.length || !stopHookEnabled || input.stop_hook_active) return {};
       store.markDelivered(id, pending.map(e => e.id));
       return { decision: "block", reason: eventsContext(id, pending) };
     }
-    if (!parts.length) return {};
+    if (!parts.length || !event) return {};
     store.markDelivered(id, pending.map(e => e.id));
     return { hookSpecificOutput: { hookEventName: event, additionalContext: parts.join("\n\n") } };
   }
 
-  function sessionFromRequest(url, data = {}) {
-    const id = data.session_id || url.searchParams.get("session_id");
-    if (id) {
-      if (!store.getSession(id)) throw httpError(404, `Unknown GitPulse session ${id}`);
-      store.touchSession(id);
-      return id;
-    }
-    return null;
+  function sessionFromRequest(url: URL, data: JsonBody = {}): string | null {
+    const id = str(data.session_id) || url.searchParams.get("session_id");
+    if (!id) return null;
+    if (!store.getSession(id)) throw new HttpError(404, `Unknown GitPulse session ${id}`);
+    store.touchSession(id);
+    return id;
   }
 
   // ---------- router ----------
-  async function route(req, res) {
-    const url = new URL(req.url, "http://localhost");
+  async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url || "/", "http://localhost");
     const p = url.pathname;
     const m = req.method;
     if (m === "POST" && p === "/webhook") return handleWebhook(req, res);
@@ -199,7 +238,7 @@ export function createApp({ store, notifier = { push() {} }, pollOnce = async ()
 
     if (m === "GET" && p === "/health") return json(res, 200, { ok: true, service: "gitpulse", version: VERSION, time: new Date().toISOString() });
 
-    if (m === "POST" && p === "/hook") return json(res, 200, hookResponse(await readJson(req)));
+    if (m === "POST" && p === "/hook") return json(res, 200, hookResponse((await readJson(req)) as Partial<HookRequest>));
 
     // Legacy (v0.1) global hook context. With ?session_id it is scoped to that session.
     if (m === "GET" && p === "/hook-context") {
@@ -221,19 +260,20 @@ export function createApp({ store, notifier = { push() {} }, pollOnce = async ()
 
     if (m === "POST" && p === "/watch") {
       const data = await readJson(req);
-      const ref = parseIssueRef(data.url || data.ref || data.key);
+      const ref = parseIssueRef(data.url ?? data.ref ?? data.key);
       const sid = sessionFromRequest(url, data);
-      let watch, backfilled = 0;
-      if (sid) ({ watch, backfilled } = store.subscribe(sid, ref, "manual"));
-      else watch = store.addWatch({ ...ref, manual: true });
+      let backfilled = 0;
+      let key: string;
+      if (sid) { const r = store.subscribe(sid, ref, "manual"); key = r.watch.key; backfilled = r.backfilled; }
+      else key = store.addWatch({ ...ref, manual: true }).key;
       // Prime the baseline so later changes are detected; failures are recorded on the watch.
       await pollOnce().catch(() => {});
-      return json(res, 201, { ok: true, watch: store.getWatch(watch.key), session_id: sid, backfilled });
+      return json(res, 201, { ok: true, watch: store.getWatch(key), session_id: sid, backfilled });
     }
 
     if (m === "DELETE" && p === "/watch") {
       const key = String(url.searchParams.get("key") || "").toLowerCase();
-      if (!key) throw httpError(400, "key is required");
+      if (!key) throw new HttpError(400, "key is required");
       const sid = sessionFromRequest(url);
       if (sid && url.searchParams.get("everywhere") !== "1") {
         const removed = store.unsubscribe(sid, key);
@@ -246,7 +286,8 @@ export function createApp({ store, notifier = { push() {} }, pollOnce = async ()
     if (m === "POST" && p === "/ack") {
       const data = await readJson(req);
       const sid = sessionFromRequest(url, data);
-      const acknowledged = sid ? store.ackSession(sid, data.ids) : store.ackGlobal(data.ids);
+      const ids = strList(data.ids);
+      const acknowledged = sid ? store.ackSession(sid, ids) : store.ackGlobal(ids);
       return json(res, 200, { ok: true, acknowledged, session_id: sid });
     }
 
@@ -259,13 +300,12 @@ export function createApp({ store, notifier = { push() {} }, pollOnce = async ()
     }
 
     if (m === "POST" && p === "/sessions") {
-      const data = await readJson(req);
-      const { id, newly } = registerSession(data);
+      const { id, newly } = registerSession((await readJson(req)) as Partial<HookRequest>);
       return json(res, 200, { ...store.getSession(id), newlyAssigned: newly });
     }
 
     const sm = p.match(/^\/sessions\/([^/]+)(\/end)?$/);
-    if (sm) {
+    if (sm?.[1]) {
       const id = decodeURIComponent(sm[1]);
       if (m === "GET" && !sm[2]) {
         const s = store.getSession(id);
@@ -278,7 +318,7 @@ export function createApp({ store, notifier = { push() {} }, pollOnce = async ()
   }
 
   const server = http.createServer((req, res) => {
-    route(req, res).catch(e => json(res, e.status || 400, { error: e.message }));
+    route(req, res).catch((e: unknown) => json(res, e instanceof HttpError ? e.status : 400, { error: errorMessage(e) }));
   });
   return { server, handleWebhookPayload, hookResponse };
 }
