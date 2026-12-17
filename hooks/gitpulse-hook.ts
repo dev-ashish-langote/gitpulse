@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ashish Langote
 // Claude Code hook for GitPulse. Handles SessionStart, UserPromptSubmit, PostToolUse, Stop and SessionEnd.
 // Reads the hook input from stdin, registers the session and detected issues with the local daemon,
 // and prints whatever context the daemon has for *this* session. It never blocks Claude: if the

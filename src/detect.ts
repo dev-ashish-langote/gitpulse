@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ashish Langote
 // Detect which GitHub issues a Claude Code session is working on.
 import { execFileSync } from "node:child_process";
 import type { DetectedRef, Detection, IssueRef } from "./types.ts";

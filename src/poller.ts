@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ashish Langote
 // GitHub REST polling fallback (conditional requests with ETags).
 import { githubGet as defaultGet, clean, errorMessage } from "./common.ts";
 import type { Store } from "./store.ts";

@@ -1,8 +1,27 @@
 {
   "name": "gitpulse",
   "version": "0.2.0",
-  "private": false,
   "description": "Local-first GitHub issue awareness for Claude Code",
+  "license": "MIT",
+  "author": "Ashish Langote (https://github.com/dev-ashish-langote)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dev-ashish-langote/gitpulse.git"
+  },
+  "homepage": "https://github.com/dev-ashish-langote/gitpulse#readme",
+  "bugs": {
+    "url": "https://github.com/dev-ashish-langote/gitpulse/issues"
+  },
+  "keywords": [
+    "claude-code",
+    "claude-code-plugin",
+    "mcp",
+    "github",
+    "issues",
+    "webhooks",
+    "notifications"
+  ],
+  "private": false,
   "type": "module",
   "bin": {
     "gitpulse": "./bin/gitpulse.ts"

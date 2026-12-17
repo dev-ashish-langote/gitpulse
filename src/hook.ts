@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ashish Langote
 // Logic for the GitPulse Claude Code hook (entry point: hooks/gitpulse-hook.ts).
 import { BASE_URL } from "./common.ts";
 import { detectIssues } from "./detect.ts";

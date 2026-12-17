@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ashish Langote
 // User settings (~/.gitpulse/config.json) and secrets (~/.gitpulse/secrets.json).
 //
 // Precedence: environment variable > settings file > built-in default. Entry points call

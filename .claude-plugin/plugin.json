@@ -2,7 +2,20 @@
   "name": "gitpulse",
   "version": "0.2.0",
   "description": "Local-first GitHub issue monitoring and change awareness for Claude Code.",
-  "author": { "name": "GitPulse contributors" },
+  "author": {
+    "name": "Ashish Langote",
+    "url": "https://github.com/dev-ashish-langote"
+  },
   "license": "MIT",
-  "keywords": ["github", "issues", "webhooks", "mcp", "monitoring", "sessions", "notifications"]
+  "keywords": [
+    "github",
+    "issues",
+    "webhooks",
+    "mcp",
+    "monitoring",
+    "sessions",
+    "notifications"
+  ],
+  "homepage": "https://github.com/dev-ashish-langote/gitpulse",
+  "repository": "https://github.com/dev-ashish-langote/gitpulse"
 }

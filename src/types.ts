@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ashish Langote
 // Shared GitPulse types.
 
 /** A GitHub issue, e.g. acme/app#12. */

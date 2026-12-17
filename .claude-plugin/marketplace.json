@@ -1,7 +1,7 @@
 {
   "name": "gitpulse",
-  "description": "Local marketplace for the GitPulse Claude Code plugin.",
-  "owner": { "name": "GitPulse contributors" },
+  "description": "Marketplace for the GitPulse Claude Code plugin.",
+  "owner": { "name": "Ashish Langote", "url": "https://github.com/dev-ashish-langote" },
   "plugins": [
     {
       "name": "gitpulse",

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ashish Langote
 import { HOST, PORT, dbFile, stateFile, VERSION, setTokenProvider } from "./common.ts";
 import { Store } from "./store.ts";
 import { createApp } from "./app.ts";

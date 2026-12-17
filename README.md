@@ -263,4 +263,6 @@ Shared types live in `src/types.ts`. The tests cover routing, independent acknow
 
 ## License
 
-MIT
+GitPulse is open source under the [MIT License](LICENSE).
+
+Copyright (c) 2026 Ashish Langote

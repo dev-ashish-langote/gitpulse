@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ashish Langote
 // GitPulse local HTTP API: sessions, routing, webhooks and hook context.
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import crypto from "node:crypto";

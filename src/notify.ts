@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ashish Langote
 // Cross-platform desktop notifications. Issue/comment text is untrusted, so it is never
 // interpolated into a shell command or script: it travels as argv entries or environment variables.
 import { spawn } from "node:child_process";

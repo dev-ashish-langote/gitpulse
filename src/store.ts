@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ashish Langote
 // SQLite persistence for GitPulse (v0.2).
 // Uses Node's built-in node:sqlite module, so there is no native dependency to build.
 import fs from "node:fs";

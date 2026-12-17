@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ashish Langote
 // Where the GitHub token comes from: GITHUB_TOKEN, else the GitHub CLI's login (`gh auth token`).
 // The token is only kept in this process's memory; it is never written to disk or logged.
 import { execFileSync } from "node:child_process";

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ashish Langote
 // Start the GitPulse daemon on demand, so installing the plugin is the only setup step.
 // The hook and the MCP server call ensureDaemon() when the daemon does not answer.
 import { spawn } from "node:child_process";

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ashish Langote
 import os from "node:os";
 import path from "node:path";
 import type { GithubGetResult, IssueRef } from "./types.ts";

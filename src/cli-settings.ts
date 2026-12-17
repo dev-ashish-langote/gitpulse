@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ashish Langote
 // `gitpulse config ...` and `gitpulse webhook ...`: manage settings and the webhook secret
 // without editing environment variables.
 import { spawnSync } from "node:child_process";
