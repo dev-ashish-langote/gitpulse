@@ -63,6 +63,7 @@ Auto-detected issues are only polled while an active session is assigned to them
 git clone https://github.com/dev-ashish-langote/gitpulse.git
 cd gitpulse
 npm install
+npm link             # adds the `gitpulse` command to your PATH (optional, see below)
 gh auth login        # skip if you are already logged in, or set GITHUB_TOKEN instead
 ```
 
@@ -73,11 +74,13 @@ Then install the plugin (next section). That's all: **the daemon starts automati
 To check it from a terminal:
 
 ```bash
-node bin/gitpulse.ts start       # start the daemon now (no-op if running)
-node bin/gitpulse.ts sessions    # Claude Code sessions it knows about
-node bin/gitpulse.ts status      # watched issues
-node bin/gitpulse.ts shutdown    # stop it (it starts again with the next session)
+gitpulse start       # start the daemon now (no-op if running)
+gitpulse sessions    # Claude Code sessions it knows about
+gitpulse status      # watched issues
+gitpulse shutdown    # stop it (it starts again with the next session)
 ```
+
+The `gitpulse` command comes from `npm link`; open a new terminal after running it. Without it, run `node bin/gitpulse.ts <command>` from the GitPulse folder instead. `gitpulse` command not found? Run `npm link` again in the GitPulse folder, and make sure npm's global folder (`npm prefix -g`) is on your PATH. To remove the command, run `npm unlink -g gitpulse`.
 
 To run the daemon in a terminal instead (to watch its output live), run `npm run serve` before starting Claude. Run `gitpulse config set autostart false` to turn automatic starting off.
 
@@ -86,10 +89,10 @@ To run the daemon in a terminal instead (to watch its output live), run `npm run
 Nothing needs configuring to use GitPulse. To change something, use `gitpulse config` instead of environment variables:
 
 ```bash
-node bin/gitpulse.ts config list                    # every setting, its value and where it comes from
-node bin/gitpulse.ts config set poll_seconds 30     # saved to ~/.gitpulse/config.json
-node bin/gitpulse.ts config set notify off
-node bin/gitpulse.ts config unset poll_seconds      # back to the default
+gitpulse config list                    # every setting, its value and where it comes from
+gitpulse config set poll_seconds 30     # saved to ~/.gitpulse/config.json
+gitpulse config set notify off
+gitpulse config unset poll_seconds      # back to the default
 ```
 
 `config set` and `config unset` restart the daemon, so changes apply immediately. Hooks pick up changes with the next prompt.
@@ -177,7 +180,7 @@ Polling works out of the box. Webhooks only make updates arrive faster (seconds 
 2. Let GitPulse create the secret and the webhook. This uses your `gh` login, which needs admin access to the repository:
 
    ```bash
-   node bin/gitpulse.ts webhook setup --repo OWNER/REPO --url https://smee.io/YOUR_CHANNEL
+   gitpulse webhook setup --repo OWNER/REPO --url https://smee.io/YOUR_CHANNEL
    ```
 
    Or run `gitpulse webhook setup` without `--repo`/`--url`. It creates the secret and prints what to enter in GitHub → repository Settings → Webhooks (content type `application/json`, events: Issues and Issue comments).
@@ -185,10 +188,10 @@ Polling works out of the box. Webhooks only make updates arrive faster (seconds 
 The secret is a random 256-bit value stored in `~/.gitpulse/secrets.json` (owner-only permissions on macOS and Linux). Only the daemon reads it. It is never logged or shown by `config list`, and `gh` receives it on standard input, not as a command-line argument. Running `webhook setup` again reuses the secret for more repositories. Other commands:
 
 ```bash
-node bin/gitpulse.ts webhook status            # is a secret configured, and where from
-node bin/gitpulse.ts webhook secret            # print it, to paste into another repository's webhook
-node bin/gitpulse.ts webhook setup --rotate    # replace it (update your GitHub webhooks afterwards)
-node bin/gitpulse.ts webhook remove            # delete it
+gitpulse webhook status            # is a secret configured, and where from
+gitpulse webhook secret            # print it, to paste into another repository's webhook
+gitpulse webhook setup --rotate    # replace it (update your GitHub webhooks afterwards)
+gitpulse webhook remove            # delete it
 ```
 
 Webhook and polling events share fingerprints, so a change seen by both is reported once. Only `/webhook` accepts requests from a forwarded Host, and it requires a valid signature. Never expose port 8787 directly to the public internet.
