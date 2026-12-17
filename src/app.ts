@@ -95,6 +95,8 @@ export interface AppDeps {
   pollOnce?: PollOnce;
   autoDetect?: boolean;
   stopHook?: boolean;
+  /** Called after POST /shutdown has been answered. */
+  onShutdown?: () => void;
 }
 
 export interface WebhookResult {
@@ -105,7 +107,7 @@ export interface WebhookResult {
   routedTo?: number;
 }
 
-export function createApp({ store, notifier = { push() {} }, pollOnce = async () => [], autoDetect, stopHook }: AppDeps) {
+export function createApp({ store, notifier = { push() {} }, pollOnce = async () => [], autoDetect, stopHook, onShutdown }: AppDeps) {
   const detectEnabled = autoDetect ?? process.env.GITPULSE_AUTO_DETECT !== "0";
   const stopHookEnabled = stopHook ?? process.env.GITPULSE_STOP_HOOK !== "0";
   const emit = (events: Array<RoutedEvent | null>): RoutedEvent[] => {
@@ -236,7 +238,15 @@ export function createApp({ store, notifier = { push() {} }, pollOnce = async ()
       return json(res, 415, { error: "Content-Type must be application/json" });
     }
 
-    if (m === "GET" && p === "/health") return json(res, 200, { ok: true, service: "gitpulse", version: VERSION, time: new Date().toISOString() });
+    if (m === "GET" && p === "/health") return json(res, 200, { ok: true, service: "gitpulse", version: VERSION, pid: process.pid, time: new Date().toISOString() });
+
+    // Local-only (Host check + JSON content type above), so a web page cannot trigger it.
+    if (m === "POST" && p === "/shutdown") {
+      if (!onShutdown) return json(res, 501, { error: "Shutdown is not supported by this server" });
+      json(res, 200, { ok: true, stopping: true });
+      res.on("finish", () => setImmediate(onShutdown));
+      return;
+    }
 
     if (m === "POST" && p === "/hook") return json(res, 200, hookResponse((await readJson(req)) as Partial<HookRequest>));
 

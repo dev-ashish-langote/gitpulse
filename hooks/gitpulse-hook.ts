@@ -4,7 +4,10 @@
 // and prints whatever context the daemon has for *this* session. It never blocks Claude: if the
 // daemon is down or anything fails it exits 0 silently.
 import { runHook } from "../src/hook.ts";
+import { applySettings } from "../src/config.ts";
 import type { ClaudeHookInput } from "../src/types.ts";
+
+applySettings(); // settings only; secrets stay in the daemon
 
 const chunks: Buffer[] = [];
 for await (const c of process.stdin) chunks.push(c as Buffer);

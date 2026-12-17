@@ -157,7 +157,7 @@ test("local API rejects foreign Host headers and non-JSON posts (DNS rebinding /
 
 test("the real hook script talks to the daemon over stdin/stdout and stays silent when it is down", async () => {
   const runScript = (input: Partial<ClaudeHookInput>, url: string) => new Promise<{ code: number | null; out: string }>((resolve) => {
-    const p = spawn(process.execPath, [path.join(root, "hooks", "gitpulse-hook.ts")], { env: { ...process.env, GITPULSE_URL: url, GITPULSE_AUTO_DETECT: "0" } });
+    const p = spawn(process.execPath, [path.join(root, "hooks", "gitpulse-hook.ts")], { env: { ...process.env, GITPULSE_URL: url, GITPULSE_AUTO_DETECT: "0", GITPULSE_AUTOSTART: "0" } });
     let out = ""; p.stdout.on("data", d => { out += d; });
     p.on("exit", code => resolve({ code, out }));
     p.stdin.end(JSON.stringify(input));

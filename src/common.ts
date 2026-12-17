@@ -1,6 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import type { GithubGetResult, IssueRef } from "./types.ts";
+import { createTokenProvider, type TokenProvider } from "./token.ts";
 
 export const VERSION = "0.2.0";
 export const HOST = process.env.GITPULSE_HOST || "127.0.0.1";
@@ -43,9 +44,13 @@ export function parseIssueRef(value: unknown): Required<IssueRef> {
   return parseIssueUrl(s);
 }
 
+/** The token provider used by githubGet. The daemon sets it once at startup. */
+let tokenProvider: TokenProvider = createTokenProvider();
+export function setTokenProvider(p: TokenProvider): void { tokenProvider = p; }
+
 export async function githubGet<T = unknown>(url: string, etag?: string | null): Promise<GithubGetResult<T>> {
-  const token = process.env.GITHUB_TOKEN;
-  if (!token) throw new Error("GITHUB_TOKEN is not set. Copy .env.example to .env and configure a GitHub token.");
+  const token = tokenProvider.get();
+  if (!token) throw new Error("No GitHub token: set GITHUB_TOKEN, or log in with the GitHub CLI (gh auth login).");
   const headers: Record<string, string> = {
     "Accept": "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
@@ -55,6 +60,8 @@ export async function githubGet<T = unknown>(url: string, etag?: string | null):
   if (etag) headers["If-None-Match"] = etag;
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) });
   if (res.status === 304) return { notModified: true, etag };
+  // A gh token can change when the user logs in again: pick up the new one and retry once.
+  if (res.status === 401 && tokenProvider.refresh()) return githubGet<T>(url, etag);
   if (!res.ok) {
     const body = await res.text();
     throw new Error(`GitHub API ${res.status}: ${body.slice(0, 300)}`);

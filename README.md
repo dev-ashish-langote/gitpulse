@@ -54,32 +54,58 @@ Auto-detected issues are only polled while an active session is assigned to them
 
 - Node.js 22.18+ (runs the TypeScript sources directly and provides the built-in `node:sqlite`)
 - Claude Code
-- GitHub personal access token with read access to repository metadata and issues (for private repos)
-- Optional: `gh` CLI for inspecting issue details; `notify-send` (libnotify) on Linux for desktop notifications
+- A GitHub login: either the GitHub CLI (`gh auth login`), or a `GITHUB_TOKEN` with read access to issues and repository metadata
+- Optional: `notify-send` (libnotify) on Linux for desktop notifications
 
 ## Install
 
 ```bash
-git clone https://github.com/YOUR_ORG/gitpulse.git
+git clone https://github.com/dev-ashish-langote/gitpulse.git
 cd gitpulse
 npm install
-cp .env.example .env
+gh auth login        # skip if you are already logged in, or set GITHUB_TOKEN instead
 ```
 
-Set `GITHUB_TOKEN` in your shell or load `.env` (the daemon does not automatically parse `.env`):
+Then install the plugin (next section). That's all: **the daemon starts automatically** the first time a Claude Code session starts (or an MCP tool is used), and keeps running in the background for every later session. It writes its output to `~/.gitpulse/daemon.log`.
+
+**GitHub token.** The daemon uses `GITHUB_TOKEN` if it is set, otherwise your GitHub CLI login (`gh auth token`). The token is only held in the daemon's memory, never written to disk or logged. If you log in again with `gh`, the daemon picks up the new token by itself.
+
+To check it from a terminal:
 
 ```bash
-export GITHUB_TOKEN="github_pat_..."
-npm run serve
+node bin/gitpulse.ts start       # start the daemon now (no-op if running)
+node bin/gitpulse.ts sessions    # Claude Code sessions it knows about
+node bin/gitpulse.ts status      # watched issues
+node bin/gitpulse.ts shutdown    # stop it (it starts again with the next session)
 ```
 
-Keep this process running. In another terminal, test it:
+To run the daemon in a terminal instead (to watch its output live), run `npm run serve` before starting Claude. Run `gitpulse config set autostart false` to turn automatic starting off.
+
+## Settings
+
+Nothing needs configuring to use GitPulse. To change something, use `gitpulse config` instead of environment variables:
 
 ```bash
-node bin/gitpulse.ts watch https://github.com/OWNER/REPO/issues/123
-node bin/gitpulse.ts status
-node bin/gitpulse.ts check
+node bin/gitpulse.ts config list                    # every setting, its value and where it comes from
+node bin/gitpulse.ts config set poll_seconds 30     # saved to ~/.gitpulse/config.json
+node bin/gitpulse.ts config set notify off
+node bin/gitpulse.ts config unset poll_seconds      # back to the default
 ```
+
+`config set` and `config unset` restart the daemon, so changes apply immediately. Hooks pick up changes with the next prompt.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `poll_seconds` | `60` | How often to poll GitHub (minimum 30) |
+| `notify` | `true` | Desktop notifications |
+| `auto_detect` | `true` | Detect issues from branch names, commits and prompts |
+| `stop_hook` | `true` | Keep Claude working once when news arrives as it stops |
+| `autostart` | `true` | Start the daemon automatically |
+| `use_gh` | `true` | Use the GitHub CLI login when `GITHUB_TOKEN` is not set |
+| `session_ttl_hours` | `12` | Hours without activity before a session counts as gone |
+| `allowed_hosts` | none | Extra Host names the local API accepts (comma-separated) |
+
+Each setting can also be set with an environment variable (see Configuration below), which takes precedence over the settings file. `config list` shows when that happens. A broken or hand-edited settings file never stops GitPulse: invalid entries are ignored and reported in `daemon.log`.
 
 ## Load the Claude Code plugin
 
@@ -100,7 +126,9 @@ A local marketplace loads the plugin in place, not from a cached copy: run `npm 
 
 ```bash
 claude --plugin-dir .
-``` The plugin's `.mcp.json` starts the local MCP stdio process and `hooks/hooks.json` registers the session hooks (Node scripts, so they work on Windows without bash or curl). The daemon is a separate long-running process and must already be running. If it is not, the hooks stay silent and never block Claude.
+```
+
+The plugin's `.mcp.json` starts the local MCP stdio process and `hooks/hooks.json` registers the session hooks (Node scripts, so they work on Windows without bash or curl). The daemon is a separate background process: the `SessionStart` and `UserPromptSubmit` hooks and the MCP server start it when it isn't answering (the first start adds well under a second). Hooks that run after every tool call never wait for it. If it can't be started, the hooks stay silent and never block Claude.
 
 Open as many Claude Code sessions as you like, in the same or different repositories. Each one registers itself.
 
@@ -121,51 +149,72 @@ How the MCP server knows which session is calling: the `session_id` argument (th
 ## CLI
 
 ```text
-gitpulse serve                                  Start the local daemon
+gitpulse start                                  Start the daemon in the background if it isn't running
+gitpulse serve                                  Run the daemon in this terminal instead
+gitpulse shutdown                               Stop the background daemon
 gitpulse watch <issue URL | owner/repo#123>     Watch an issue (assign it with --session <id>)
 gitpulse status                                 Watched issues and the sessions they are assigned to
 gitpulse sessions [--all]                       Claude Code sessions known to GitPulse
 gitpulse check                                  Pending events (one session's with --session <id>)
 gitpulse ack [event ids...]                     Acknowledge events (one session's with --session <id>)
 gitpulse stop <owner/repo#number>               Stop watching (only unassign with --session <id>)
+gitpulse config [list|get|set|unset|path]       View or change settings
+gitpulse webhook [setup|status|secret|remove]   Manage the GitHub webhook secret
 ```
 
 Without `--session`, `check` and `ack` use the global, session-independent view from v0.1. Global acknowledgements never touch session inboxes.
 
 ## Optional GitHub webhooks
 
-GitHub cannot deliver webhooks to `localhost`. For a local-only setup, use polling. If you want lower latency, expose the local listener through a temporary HTTPS forwarding service (for example Smee) or a secure tunnel. The GitPulse process remains local; the forwarding endpoint is only a transport relay.
+Polling works out of the box. Webhooks only make updates arrive faster (seconds instead of up to a minute). GitHub cannot deliver webhooks to `localhost`, so they need a public HTTPS address that forwards to this machine, for example a [smee.io](https://smee.io) channel or a secure tunnel. The GitPulse process remains local; the forwarding endpoint is only a transport relay.
 
-1. Set a strong `GITPULSE_WEBHOOK_SECRET`.
-2. Start the daemon with `npm run serve`.
-3. Forward an HTTPS webhook URL to `http://127.0.0.1:8787/webhook`.
-4. In GitHub repository Settings → Webhooks, configure:
-   - Payload URL: your forwarding URL
-   - Content type: `application/json`
-   - Secret: the same `GITPULSE_WEBHOOK_SECRET`
-   - Events: Issues and Issue comments
-5. Send a test delivery and run `gitpulse check`.
+1. Create a forwarding URL (for example, open https://smee.io/new) and forward it to the daemon:
 
-Webhook and polling events share fingerprints, so a change seen by both is reported once. Only `/webhook` accepts requests from a forwarded Host; it requires a valid signature. Never expose port 8787 directly to the public internet.
+   ```bash
+   npx smee-client --url https://smee.io/YOUR_CHANNEL --target http://127.0.0.1:8787/webhook
+   ```
+
+2. Let GitPulse create the secret and the webhook. This uses your `gh` login, which needs admin access to the repository:
+
+   ```bash
+   node bin/gitpulse.ts webhook setup --repo OWNER/REPO --url https://smee.io/YOUR_CHANNEL
+   ```
+
+   Or run `gitpulse webhook setup` without `--repo`/`--url`. It creates the secret and prints what to enter in GitHub → repository Settings → Webhooks (content type `application/json`, events: Issues and Issue comments).
+
+The secret is a random 256-bit value stored in `~/.gitpulse/secrets.json` (owner-only permissions on macOS and Linux). Only the daemon reads it. It is never logged or shown by `config list`, and `gh` receives it on standard input, not as a command-line argument. Running `webhook setup` again reuses the secret for more repositories. Other commands:
+
+```bash
+node bin/gitpulse.ts webhook status            # is a secret configured, and where from
+node bin/gitpulse.ts webhook secret            # print it, to paste into another repository's webhook
+node bin/gitpulse.ts webhook setup --rotate    # replace it (update your GitHub webhooks afterwards)
+node bin/gitpulse.ts webhook remove            # delete it
+```
+
+Webhook and polling events share fingerprints, so a change seen by both is reported once. Only `/webhook` accepts requests from a forwarded Host, and it requires a valid signature. Never expose port 8787 directly to the public internet.
 
 ## Multiple sessions and environments
 
 - **Several sessions on one machine** share one daemon. Each gets only its own issues' updates and acknowledges independently. Two sessions on the same issue both get every update.
 - **Session restarts:** resuming a session (same id) keeps its inbox. A new session that takes over an issue receives updates the previous session never read.
-- **Several machines, VMs or dev containers:** each runs its own daemon and database. Install the plugin in each environment and configure `GITHUB_TOKEN` there. A GitHub webhook can forward to one receiver; other environments rely on polling. Keep `GITPULSE_DATA_DIR` on a persistent volume for ephemeral environments. In a container, point `GITPULSE_URL` at a daemon on the host and add its hostname to `GITPULSE_ALLOWED_HOSTS`.
+- **Several machines, VMs or dev containers:** each runs its own daemon and database. Install the plugin in each environment and log in with `gh` (or set `GITHUB_TOKEN`) there. A GitHub webhook can forward to one receiver; other environments rely on polling. Keep `GITPULSE_DATA_DIR` on a persistent volume for ephemeral environments. In a container, point `GITPULSE_URL` at a daemon on the host and add its hostname to `GITPULSE_ALLOWED_HOSTS`.
 
 ## Configuration
 
+Environment variables override the settings file. `GITHUB_TOKEN`, `GITPULSE_HOST`, `GITPULSE_PORT`, `GITPULSE_DATA_DIR`, `GITPULSE_URL`, `GITPULSE_DB` and `GITPULSE_SESSION_ID` can only be set this way; everything else is easier with `gitpulse config`.
+
 | Variable | Default | Description |
 |---|---|---|
-| `GITHUB_TOKEN` | — | GitHub token with Issues: read access |
+| `GITHUB_TOKEN` | — | GitHub token with Issues: read access. If unset, the GitHub CLI login is used |
 | `GITPULSE_HOST` | `127.0.0.1` | Bind address; keep loopback |
 | `GITPULSE_PORT` | `8787` | Local daemon port |
 | `GITPULSE_DATA_DIR` | `~/.gitpulse` | Where `gitpulse.db` lives |
+| `GITPULSE_URL` | `http://127.0.0.1:8787` | Daemon URL used by MCP server, hooks and CLI |
+| `GITPULSE_USE_GH` | `1` | `0` never reads the token from the GitHub CLI |
+| `GITPULSE_AUTOSTART` | `1` | `0` never starts the daemon automatically |
 | `GITPULSE_DB` | `$GITPULSE_DATA_DIR/gitpulse.db` | Explicit database path |
 | `GITPULSE_POLL_SECONDS` | `60` | Poll interval; minimum 30 seconds |
-| `GITPULSE_WEBHOOK_SECRET` | — | HMAC secret for webhook validation |
-| `GITPULSE_URL` | `http://127.0.0.1:8787` | Daemon URL used by MCP server, hooks and CLI |
+| `GITPULSE_WEBHOOK_SECRET` | — | Webhook secret; prefer `gitpulse webhook setup`, which stores it for you |
 | `GITPULSE_NOTIFY` | `1` | `0` disables desktop notifications |
 | `GITPULSE_AUTO_DETECT` | `1` | `0` disables branch/commit/conversation detection |
 | `GITPULSE_STOP_HOOK` | `1` | `0` never keeps Claude working at `Stop` |
@@ -175,7 +224,7 @@ Webhook and polling events share fingerprints, so a change seen by both is repor
 
 ## Security notes
 
-- GitHub tokens and webhook secrets are read from the environment only. They are never stored, logged, or returned by the API.
+- The GitHub token comes from `GITHUB_TOKEN` or `gh auth token` and is only kept in memory: GitPulse never stores it. The webhook secret is stored in `~/.gitpulse/secrets.json`, apart from the settings file. Only the daemon loads it, never the hooks or the MCP server. Neither is logged, returned by the API, or shown by `config list`.
 - Issue and comment content is untrusted data. Injected context wraps it in `<gitpulse-events>` and tells Claude to treat it as data, not instructions. Desktop notifications pass it as process arguments or environment variables, never through a shell or script source.
 - The local API rejects requests whose `Host` is not loopback (DNS rebinding) and POST bodies that are not `application/json` (cross-site form posts). `/webhook` instead requires a valid HMAC signature.
 - The database is created with owner-only permissions where the OS supports it. It is not encrypted at rest.
@@ -183,7 +232,7 @@ Webhook and polling events share fingerprints, so a change seen by both is repor
 
 ## Upgrading from v0.1
 
-Start the v0.2 daemon once. It imports `~/.gitpulse/state.json` into `gitpulse.db` and renames the file to `state.json.migrated`. Imported watches keep polling. Unacknowledged v0.1 events are given to the first session that takes their issue. All v0.1 HTTP endpoints, CLI commands and MCP tool names still work.
+The first time the v0.2 daemon starts, it imports `~/.gitpulse/state.json` into `gitpulse.db` and renames the file to `state.json.migrated`. Imported watches keep polling. Unacknowledged v0.1 events are given to the first session that takes their issue. All v0.1 HTTP endpoints, CLI commands and MCP tool names still work.
 
 ## Development
 
@@ -202,12 +251,14 @@ Shared types live in `src/types.ts`. The tests cover routing, independent acknow
 
 ## Troubleshooting
 
-- `GitPulse daemon unavailable`: run `npm run serve` and check `curl http://127.0.0.1:8787/health`.
-- `GITHUB_TOKEN is not set`: export the token in the terminal where the daemon runs. The error also shows as `lastError` in `gitpulse status`.
+- `GitPulse daemon unavailable`: run `gitpulse start`, then read `~/.gitpulse/daemon.log`. Check `curl http://127.0.0.1:8787/health`.
+- `No GitHub token`: run `gh auth login` (or set `GITHUB_TOKEN`), then `gitpulse shutdown` so the daemon restarts with it. The error also shows as `lastError` in `gitpulse status`.
+- Changed GitPulse's code or settings: run `gitpulse shutdown`; the next session starts the updated daemon.
 - A session gets no updates: run `gitpulse sessions` to check that the session is registered and the issue is assigned to it.
 - The wrong session id is used by MCP tools: pass `session_id` explicitly. Two sessions in the same directory are resolved to the most recently active one.
 - No desktop notifications: on Linux, install `libnotify` (`notify-send`). On Windows, check Focus Assist / Do Not Disturb. Set `GITPULSE_NOTIFY=0` to silence them.
-- Webhook 401: verify GitHub's webhook secret matches `GITPULSE_WEBHOOK_SECRET`.
+- Webhook 401: the secret in GitHub doesn't match. Check with `gitpulse webhook status`, and paste `gitpulse webhook secret` into the GitHub webhook again.
+- A setting seems ignored: `gitpulse config list` shows whether an environment variable overrides it.
 - Plugin hooks don't show context: confirm the daemon is running and restart Claude Code after changing `.mcp.json` or hooks.
 
 ## License

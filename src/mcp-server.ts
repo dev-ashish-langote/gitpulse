@@ -2,6 +2,10 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { BASE_URL, VERSION } from "./common.ts";
+import { ensureDaemon } from "./autostart.ts";
+import { applySettings } from "./config.ts";
+
+applySettings(); // settings only; secrets stay in the daemon
 import type { Session, SessionEvent } from "./types.ts";
 
 const server = new McpServer({ name: "gitpulse", version: VERSION });
@@ -12,15 +16,22 @@ class DaemonError extends Error {
 }
 
 async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const send = () => fetch(`${BASE_URL}${path}`, {
+    ...options,
+    headers: { "content-type": "application/json", ...(options.headers as Record<string, string> | undefined) },
+    signal: AbortSignal.timeout(30_000)
+  });
   let res: Response;
   try {
-    res = await fetch(`${BASE_URL}${path}`, {
-      ...options,
-      headers: { "content-type": "application/json", ...(options.headers as Record<string, string> | undefined) },
-      signal: AbortSignal.timeout(30_000)
-    });
+    res = await send();
   } catch {
-    throw new DaemonError("GitPulse daemon unavailable. Start it with: npm run serve (or: gitpulse serve)");
+    // Not running: start it in the background and retry once.
+    const started = await ensureDaemon();
+    if (started !== "started" && started !== "waited" && started !== "running") {
+      throw new DaemonError(`GitPulse daemon unavailable (auto-start: ${started}). Start it with: gitpulse start`);
+    }
+    try { res = await send(); }
+    catch { throw new DaemonError("GitPulse daemon unavailable. Start it with: gitpulse start"); }
   }
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) throw new DaemonError(data.error || `GitPulse daemon error (${res.status})`, res.status);
