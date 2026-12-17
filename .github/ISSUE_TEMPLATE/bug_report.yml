@@ -63,7 +63,7 @@ body:
     attributes:
       label: GitPulse version or commit
       description: The `version` in package.json, or `git rev-parse --short HEAD` in your clone.
-      placeholder: "0.2.0 (fd65f03)"
+      placeholder: "0.3.0 (585317d)"
     validations:
       required: true
 

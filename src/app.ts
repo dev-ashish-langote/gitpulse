@@ -84,12 +84,19 @@ function eventsContext(sessionId: string, events: GitPulseEvent[]): string {
   ].join("\n");
 }
 
-function sessionIntro(session: Session): string {
+/** What a session is told about being woken while idle, so Claude doesn't claim it can't be. */
+export function wakeSummary(policy: WakePolicy): string {
+  if (policy === "off") return "Waking idle sessions is off: while this session is idle, updates reach it with the user's next message (turn waking on with: gitpulse config set wake trusted).";
+  const who = policy === "all" ? "anyone" : "someone with write access to the repository";
+  return `While this session is idle, GitPulse wakes it automatically: when ${who} comments on an assigned issue, a turn starts with a GITPULSE WAKE-UP message, without the user typing.${policy === "trusted" ? " Other activity reaches the session with the user's next message." : ""} (Setting: gitpulse config set wake trusted|all|off.)`;
+}
+
+function sessionIntro(session: Session, policy: WakePolicy): string {
   const subs = session.subscriptions;
   const list = subs.length
     ? subs.map(s => `${s.key}${s.title ? ` "${clean(s.title, 80)}"` : ""} (${s.source})`).join(", ")
     : "none yet (assign one with /gitpulse:watch <issue-url>, or mention it, e.g. \"working on #123\")";
-  return `GitPulse is monitoring GitHub issues for this session. GitPulse session_id: ${session.id} — pass it to gitpulse_* MCP tools. Assigned issues: ${list}.`;
+  return `GitPulse is monitoring GitHub issues for this session. GitPulse session_id: ${session.id} — pass it to gitpulse_* MCP tools. Assigned issues: ${list}. ${wakeSummary(policy)}`;
 }
 
 export interface AppDeps {
@@ -259,7 +266,7 @@ export function createApp({ store, notifier = { push() {} }, pollOnce = async ()
     const session = store.getSession(id)!;
     const pending = store.sessionEvents(id, { onlyUndelivered: true });
     const parts: string[] = [];
-    if (event === "SessionStart") parts.push(sessionIntro(session));
+    if (event === "SessionStart") parts.push(sessionIntro(session, policy));
     else if (newly.length) parts.push(`GitPulse now monitors ${newly.join(", ")} for this session (session_id: ${id}). Updates will be reported automatically.`);
     if (pending.length) parts.push(eventsContext(id, pending));
     if (newly.length) pollOnce().catch(() => {});
@@ -294,7 +301,7 @@ export function createApp({ store, notifier = { push() {} }, pollOnce = async ()
       return json(res, 415, { error: "Content-Type must be application/json" });
     }
 
-    if (m === "GET" && p === "/health") return json(res, 200, { ok: true, service: "gitpulse", version: VERSION, pid: process.pid, time: new Date().toISOString() });
+    if (m === "GET" && p === "/health") return json(res, 200, { ok: true, service: "gitpulse", version: VERSION, pid: process.pid, wake: policy, time: new Date().toISOString() });
 
     // Local-only (Host check + JSON content type above), so a web page cannot trigger it.
     if (m === "POST" && p === "/shutdown") {
@@ -390,7 +397,8 @@ export function createApp({ store, notifier = { push() {} }, pollOnce = async ()
       const id = decodeURIComponent(sm[1]);
       if (m === "GET" && !sm[2]) {
         const s = store.getSession(id);
-        return s ? json(res, 200, s) : json(res, 404, { error: `Unknown GitPulse session ${id}` });
+        // `waiting`: a wake-up hook from this session is connected right now, so the session can be woken.
+        return s ? json(res, 200, { ...s, wake: policy, waiting: waiters.has(id), wakeSummary: wakeSummary(policy) }) : json(res, 404, { error: `Unknown GitPulse session ${id}` });
       }
       if (m === "POST" && sm[2]) { releaseWaiter(id, "ended"); return json(res, 200, { ok: store.endSession(id) }); }
     }

@@ -197,3 +197,26 @@ test("databases from v0.2 gain the actor columns", () => {
     store.close?.();
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
 });
+
+test("sessions are told whether they can be woken, and session info shows if a waiter is connected", async () => {
+  const d = await daemon();
+  try {
+    const intro = JSON.stringify(d.app.hookResponse({ hook_event_name: "SessionStart", session_id: "T" }));
+    assert.match(intro, /GitPulse wakes it automatically/);
+    assert.match(intro, /write access/);
+    const info = async () => (await fetch(`${d.baseUrl}/sessions/S`)).json() as Promise<{ wake: string; waiting: boolean }>;
+    assert.equal((await info()).waiting, false);
+    const pending = d.wait(2000);
+    await tick(50);
+    const now = await info();
+    assert.equal(now.wake, "trusted");
+    assert.equal(now.waiting, true);
+    d.comment("OWNER");
+    await pending;
+    assert.equal((await info()).waiting, false, "answered, until the next turn starts a new waiter");
+  } finally { await d.close(); }
+  const off = await daemon({ wake: "off" });
+  try {
+    assert.match(JSON.stringify(off.app.hookResponse({ hook_event_name: "SessionStart", session_id: "U" })), /Waking idle sessions is off/);
+  } finally { await off.close(); }
+});

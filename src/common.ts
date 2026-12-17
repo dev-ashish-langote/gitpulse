@@ -5,7 +5,7 @@ import path from "node:path";
 import type { GithubGetResult, IssueRef } from "./types.ts";
 import { createTokenProvider, type TokenProvider } from "./token.ts";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 export const HOST = process.env.GITPULSE_HOST || "127.0.0.1";
 export const PORT = Number(process.env.GITPULSE_PORT || 8787);
 export const BASE_URL = process.env.GITPULSE_URL || `http://${HOST}:${PORT}`;

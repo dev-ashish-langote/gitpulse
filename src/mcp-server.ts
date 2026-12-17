@@ -76,7 +76,7 @@ server.tool("gitpulse_watch_issue", "Assign a GitHub issue to this Claude Code s
 server.tool("gitpulse_list_watches", "List GitHub issues monitored by the local GitPulse daemon and which sessions they are assigned to.", {}, async () =>
   text(await api<unknown>("/watches")));
 
-server.tool("gitpulse_session_info", "Show this session's GitPulse id, assigned issues and number of pending updates.", {
+server.tool("gitpulse_session_info", "Show this session's GitPulse id, assigned issues, number of pending updates, and whether it can be woken while idle (wake, waiting).", {
   session_id: sessionArg
 }, async ({ session_id }) => {
   const s = await resolveSession(session_id);

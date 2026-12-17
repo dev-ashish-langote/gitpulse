@@ -6,7 +6,9 @@ import path from "node:path";
 import net from "node:net";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { ensureDaemon, isHealthy, isLoopbackUrl } from "../src/autostart.ts";
+import { compareVersions, daemonVersion, ensureDaemon, isHealthy, isLoopbackUrl, replaceOutdatedDaemon } from "../src/autostart.ts";
+import http from "node:http";
+import { VERSION } from "../src/common.ts";
 import { createTokenProvider } from "../src/token.ts";
 import { runHook } from "../src/hook.ts";
 import { createApp } from "../src/app.ts";
@@ -121,4 +123,43 @@ test("token provider: GITHUB_TOKEN wins, else gh login, refreshed after re-login
   assert.equal(none.source(), "none");
   assert.equal(createTokenProvider({ env: { GITPULSE_USE_GH: "0" }, readGh: () => "gh" }).get(), null, "gh fallback can be turned off");
   assert.equal(createTokenProvider({ env: { GITHUB_TOKEN: "t" }, readGh: () => "x" }).refresh(), false, "an explicit token is never swapped");
+});
+
+test("compareVersions orders dotted versions", () => {
+  assert.ok(compareVersions("0.2.0", "0.3.0") < 0);
+  assert.ok(compareVersions("0.10.0", "0.9.9") > 0);
+  assert.equal(compareVersions("1.2", "1.2.0"), 0);
+});
+
+test("a daemon left running by an older GitPulse is replaced at session start; a newer one is kept", async () => {
+  const port = await freePort();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "gitpulse-upgrade-"));
+  /** Stands in for a daemon from another GitPulse version. */
+  const fakeDaemon = async (version: string) => {
+    let shutdowns = 0;
+    const srv = http.createServer((req, res) => {
+      if (req.url === "/health") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ ok: true, service: "gitpulse", version })); }
+      if (req.url === "/shutdown") { shutdowns++; res.end("{}"); srv.close(); srv.closeAllConnections(); return; }
+      res.writeHead(404); res.end();
+    });
+    await new Promise<void>(r => srv.listen(port, "127.0.0.1", r));
+    return { srv, shutdowns: () => shutdowns };
+  };
+  try {
+    const newer = await fakeDaemon("9.0.0");
+    assert.equal(await replaceOutdatedDaemon({ baseUrl, dataDir, env: daemonEnv() }), "current");
+    assert.equal(newer.shutdowns(), 0, "a newer daemon is left alone");
+    newer.srv.close(); newer.srv.closeAllConnections();
+    await new Promise(r => setTimeout(r, 100));
+
+    const old = await fakeDaemon("0.2.0");
+    assert.equal(await replaceOutdatedDaemon({ baseUrl, dataDir, env: daemonEnv(), waitMs: 8000 }), "replaced");
+    assert.equal(old.shutdowns(), 1);
+    assert.equal(await daemonVersion(baseUrl), VERSION, "the current version now runs");
+    assert.equal(await replaceOutdatedDaemon({ baseUrl, dataDir, env: daemonEnv() }), "current", "no restart once it's current");
+  } finally {
+    await shutdown(baseUrl);
+    fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
 });

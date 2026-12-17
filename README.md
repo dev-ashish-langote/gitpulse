@@ -2,6 +2,12 @@
 
 Local-first GitHub issue monitoring for Claude Code. Every Claude Code session learns automatically when *its* GitHub issue changes, without you asking it to check. GitHub events are stored on the machine running the daemon; no hosted database or GitPulse cloud account is required.
 
+## What's new in v0.3
+
+- **Idle sessions wake up by themselves.** When someone with write access comments on a session's issue, Claude starts working on it without you typing (see [Waking idle sessions](#waking-idle-sessions)).
+- Sessions are told whether they can be woken, and `/gitpulse:status` shows it.
+- After an update, the next session replaces a background service still running the older version, so new features take effect without `gitpulse shutdown`.
+
 ## What's new in v0.2
 
 - **Session-aware monitoring.** Each Claude Code session registers itself with the daemon through plugin hooks. Issues are assigned to individual sessions.
@@ -249,6 +255,10 @@ Environment variables override the settings file. `GITHUB_TOKEN`, `GITPULSE_HOST
 - The local API rejects requests whose `Host` is not loopback (DNS rebinding) and POST bodies that are not `application/json` (cross-site form posts). `/webhook` instead requires a valid HMAC signature.
 - The database is created with owner-only permissions where the OS supports it. It is not encrypted at rest.
 - Use a fine-grained token limited to the repositories you need.
+
+## Updating
+
+In Claude Code, run `/plugin marketplace update gitpulse`, then start a new session. If you installed from a clone, run `git pull` and `npm install` there instead. The first new session replaces the background service if it runs an older version. GitPulse 0.2 never changed its version number between updates, so Claude Code may still be using an old copy: if `/plugin` shows GitPulse below 0.3.0 after updating, uninstall and reinstall the plugin.
 
 ## Upgrading from v0.1
 

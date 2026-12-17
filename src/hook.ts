@@ -3,7 +3,7 @@
 // Logic for the GitPulse Claude Code hook (entry point: hooks/gitpulse-hook.ts).
 import { BASE_URL } from "./common.ts";
 import { detectIssues } from "./detect.ts";
-import { ensureDaemon, type EnsureResult } from "./autostart.ts";
+import { ensureDaemon, replaceOutdatedDaemon, type EnsureResult, type ReplaceResult } from "./autostart.ts";
 import type { ClaudeHookInput, Detection, HookOutput, HookRequest } from "./types.ts";
 import type { DetectOptions } from "./detect.ts";
 
@@ -17,11 +17,14 @@ export interface RunHookOptions {
   timeoutMs?: number;
   /** Starts the daemon when it is not answering (injectable for tests). */
   ensure?: () => Promise<EnsureResult>;
+  /** At SessionStart: replace a daemon left running by an older GitPulse (injectable for tests). */
+  replaceOutdated?: () => Promise<ReplaceResult>;
 }
 
 export async function runHook(
   input: Partial<ClaudeHookInput> | null | undefined,
-  { baseUrl = BASE_URL, detect = detectIssues, timeoutMs = 2500, ensure = () => ensureDaemon({ baseUrl }) }: RunHookOptions = {}
+  { baseUrl = BASE_URL, detect = detectIssues, timeoutMs = 2500, ensure = () => ensureDaemon({ baseUrl }),
+    replaceOutdated = () => replaceOutdatedDaemon({ baseUrl }) }: RunHookOptions = {}
 ): Promise<HookOutput | null> {
   if (!input?.session_id || !input.hook_event_name) return null;
   const event = input.hook_event_name;
@@ -40,6 +43,7 @@ export async function runHook(
       body.detected = { repo: d.repo, branch: d.branch, refs: d.refs, branchScanned: !!d.repo };
     } catch { /* detection is best effort */ }
   }
+  if (event === "SessionStart") await replaceOutdated().catch(() => "failed");
   const send = () => fetch(`${baseUrl}/hook`, {
     method: "POST",
     headers: { "content-type": "application/json" },

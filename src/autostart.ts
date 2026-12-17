@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { BASE_URL, DATA_DIR } from "./common.ts";
+import { BASE_URL, DATA_DIR, VERSION } from "./common.ts";
 import { userEnvironment } from "./config.ts";
 
 const DAEMON_SCRIPT = fileURLToPath(new URL("./daemon.ts", import.meta.url));
@@ -43,6 +43,46 @@ export async function isHealthy(baseUrl = BASE_URL, timeoutMs = 400): Promise<bo
   } catch {
     return false;
   }
+}
+
+/** Compares dotted version numbers: negative when a < b, 0 when equal, positive when a > b. */
+export function compareVersions(a: string, b: string): number {
+  const pa = a.split(/[.+-]/).map(n => parseInt(n, 10) || 0), pb = b.split(/[.+-]/).map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0);
+  return 0;
+}
+
+/** The running daemon's GitPulse version, or null when none answers. */
+export async function daemonVersion(baseUrl = BASE_URL, timeoutMs = 400): Promise<string | null> {
+  try {
+    const res = await fetch(`${baseUrl}/health`, { signal: AbortSignal.timeout(timeoutMs) });
+    const body = (await res.json()) as { service?: string; version?: string };
+    return res.ok && body.service === "gitpulse" ? body.version || "0.0.0" : null;
+  } catch {
+    return null;
+  }
+}
+
+export type ReplaceResult = "none" | "current" | "replaced" | "failed" | "disabled" | "remote";
+
+/**
+ * After the plugin is updated, the daemon started by the old version keeps running the old code.
+ * Replace it when it is older than this copy of GitPulse. A newer daemon is left alone, so two
+ * installed copies of different versions can't keep restarting each other.
+ */
+export async function replaceOutdatedDaemon(opts: EnsureOptions & { version?: string } = {}): Promise<ReplaceResult> {
+  const { baseUrl = BASE_URL, version = VERSION } = opts;
+  const running = await daemonVersion(baseUrl);
+  if (!running) return "none";
+  if (compareVersions(running, version) >= 0) return "current";
+  if ((opts.env ?? process.env).GITPULSE_AUTOSTART === "0") return "disabled";
+  if (!isLoopbackUrl(baseUrl)) return "remote";
+  try {
+    await fetch(`${baseUrl}/shutdown`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(2000) });
+  } catch { /* it may close the connection while stopping */ }
+  for (let i = 0; i < 50 && await isHealthy(baseUrl, 200); i++) await new Promise(r => setTimeout(r, 100));
+  const result = await ensureDaemon(opts);
+  return result === "started" || result === "waited" || result === "running" ? "replaced" : "failed";
 }
 
 /** Only a daemon on this machine can be started from here. */
