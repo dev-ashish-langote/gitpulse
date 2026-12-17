@@ -128,7 +128,7 @@ A local marketplace loads the plugin in place, not from a cached copy: run `npm 
 claude --plugin-dir .
 ```
 
-The plugin's `.mcp.json` starts the local MCP stdio process and `hooks/hooks.json` registers the session hooks (Node scripts, so they work on Windows without bash or curl). The daemon is a separate background process: the `SessionStart` and `UserPromptSubmit` hooks and the MCP server start it when it isn't answering (the first start adds well under a second). Hooks that run after every tool call never wait for it. If it can't be started, the hooks stay silent and never block Claude.
+The plugin manifest (`.claude-plugin/plugin.json`) starts the local MCP stdio process and `hooks/hooks.json` registers the session hooks (Node scripts, so they work on Windows without bash or curl). The daemon is a separate background process: the `SessionStart` and `UserPromptSubmit` hooks and the MCP server start it when it isn't answering (the first start adds well under a second). Hooks that run after every tool call never wait for it. If it can't be started, the hooks stay silent and never block Claude.
 
 Open as many Claude Code sessions as you like, in the same or different repositories. Each one registers itself.
 
@@ -259,7 +259,7 @@ Shared types live in `src/types.ts`. The tests cover routing, independent acknow
 - No desktop notifications: on Linux, install `libnotify` (`notify-send`). On Windows, check Focus Assist / Do Not Disturb. Set `GITPULSE_NOTIFY=0` to silence them.
 - Webhook 401: the secret in GitHub doesn't match. Check with `gitpulse webhook status`, and paste `gitpulse webhook secret` into the GitHub webhook again.
 - A setting seems ignored: `gitpulse config list` shows whether an environment variable overrides it.
-- Plugin hooks don't show context: confirm the daemon is running and restart Claude Code after changing `.mcp.json` or hooks.
+- Plugin hooks don't show context: confirm the daemon is running and restart Claude Code after changing `.claude-plugin/plugin.json` or hooks.
 
 ## Contributing
 

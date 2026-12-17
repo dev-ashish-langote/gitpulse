@@ -17,5 +17,13 @@
     "notifications"
   ],
   "homepage": "https://github.com/dev-ashish-langote/gitpulse",
-  "repository": "https://github.com/dev-ashish-langote/gitpulse"
+  "repository": "https://github.com/dev-ashish-langote/gitpulse",
+  "mcpServers": {
+    "gitpulse": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/src/mcp-server.ts"
+      ]
+    }
+  }
 }
