@@ -10,13 +10,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { DATA_DIR } from "./common.ts";
 
-type Kind = "boolean" | "integer" | "number" | "list";
+type Kind = "boolean" | "integer" | "number" | "list" | "choice";
 
 interface SettingSpec {
   env: string;
   kind: Kind;
-  default: boolean | number | string[];
+  default: boolean | number | string | string[];
   min?: number;
+  choices?: readonly string[];
   description: string;
 }
 
@@ -25,6 +26,7 @@ export const SETTINGS = {
   poll_seconds: { env: "GITPULSE_POLL_SECONDS", kind: "integer", default: 60, min: 30, description: "How often to poll GitHub, in seconds (minimum 30)" },
   notify: { env: "GITPULSE_NOTIFY", kind: "boolean", default: true, description: "Show desktop notifications" },
   auto_detect: { env: "GITPULSE_AUTO_DETECT", kind: "boolean", default: true, description: "Detect issues from branch names, commits and prompts" },
+  wake: { env: "GITPULSE_WAKE", kind: "choice", choices: ["trusted", "all", "off"], default: "trusted", description: "Start Claude on new activity while a session is idle: trusted (people with write access), all, or off" },
   stop_hook: { env: "GITPULSE_STOP_HOOK", kind: "boolean", default: true, description: "Keep Claude working once when news arrives as it stops" },
   autostart: { env: "GITPULSE_AUTOSTART", kind: "boolean", default: true, description: "Start the daemon automatically from Claude Code" },
   use_gh: { env: "GITPULSE_USE_GH", kind: "boolean", default: true, description: "Use the GitHub CLI login when GITHUB_TOKEN is not set" },
@@ -33,7 +35,7 @@ export const SETTINGS = {
 } as const satisfies Record<string, SettingSpec>;
 
 export type SettingKey = keyof typeof SETTINGS;
-export type SettingValue = boolean | number | string[];
+export type SettingValue = boolean | number | string | string[];
 
 /** Secrets are kept apart from settings: never listed, only applied inside the daemon. */
 export const SECRETS = {
@@ -69,6 +71,11 @@ export function parseSetting(key: SettingKey, raw: string): SettingValue {
     }
     case "list":
       return s.split(",").map(x => x.trim()).filter(Boolean);
+    case "choice": {
+      const v = s.toLowerCase();
+      if (!spec.choices?.includes(v)) throw new Error(`${key} must be one of: ${spec.choices?.join(", ")}`);
+      return v;
+    }
   }
 }
 
@@ -77,6 +84,7 @@ function validStored(key: SettingKey, v: unknown): v is SettingValue {
   const spec: SettingSpec = SETTINGS[key];
   if (spec.kind === "boolean") return typeof v === "boolean";
   if (spec.kind === "list") return Array.isArray(v) && v.every(x => typeof x === "string");
+  if (spec.kind === "choice") return typeof v === "string" && !!spec.choices?.includes(v);
   if (typeof v !== "number" || !Number.isFinite(v)) return false;
   if (spec.kind === "integer" && !Number.isInteger(v)) return false;
   return spec.min === undefined || v >= spec.min;

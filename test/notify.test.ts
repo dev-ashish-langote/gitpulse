@@ -11,7 +11,7 @@ function must(c: NotificationCommand | null): NotificationCommand & { env: Recor
 /** A minimal routed event for notifier tests. */
 const ev = (id: string, issueKey: string, summary: string, recipients: string[] = []): RoutedEvent => ({
   id, issueKey, summary, recipients, fingerprint: id, url: null, type: "new_comment", source: "poll",
-  externalId: null, createdAt: "2026-01-01T00:00:00Z", acknowledged: false, acknowledgedAt: null
+  externalId: null, actor: null, association: null, createdAt: "2026-01-01T00:00:00Z", acknowledged: false, acknowledgedAt: null
 });
 
 const hostile = `"; rm -rf ~ #' $(whoami) \`id\``;

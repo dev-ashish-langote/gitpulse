@@ -83,10 +83,12 @@ export async function pollWatch(store: Store, watch: Watch, { githubGet = defaul
             const who = c.user?.login || "unknown";
             if (prev === undefined && (c.created_at ?? "") >= since) {
               record({ issueKey: key, url: c.html_url || watch.url, type: "new_comment",
-                summary: `New comment by ${who}: ${clean(c.body, 500)}`, externalId: `comment:${c.id}`, source: "poll" });
+                summary: `New comment by ${who}: ${clean(c.body, 500)}`, externalId: `comment:${c.id}`, source: "poll",
+                actor: c.user?.login, association: c.author_association });
             } else {
               record({ issueKey: key, url: c.html_url || watch.url, type: "comment_edited",
-                summary: `Comment by ${who} edited: ${clean(c.body, 500)}`, externalId: `comment:${c.id}:${updatedAt}`, source: "poll" });
+                summary: `Comment by ${who} edited: ${clean(c.body, 500)}`, externalId: `comment:${c.id}:${updatedAt}`, source: "poll",
+                actor: c.user?.login, association: c.author_association });
             }
           }
           seen[c.id] = updatedAt;

@@ -7,6 +7,12 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/gitpulse-hook.ts\"",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/gitpulse-wait.ts\"",
+            "asyncRewake": true,
+            "timeout": 43200
           }
         ]
       }
@@ -41,6 +47,12 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/gitpulse-hook.ts\"",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/gitpulse-wait.ts\"",
+            "asyncRewake": true,
+            "timeout": 43200
           }
         ]
       }

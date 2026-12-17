@@ -31,12 +31,26 @@ Every hook call sends the session id, working directory, and the issues detected
 | `SessionStart` | Registers the session, detects issues from branch and commits, and tells Claude its GitPulse `session_id`, its assigned issues and any recovered pending updates. |
 | `UserPromptSubmit` | Re-detects (branch switches, issue references in the prompt) and injects new updates. The prompt text is scanned locally and is never sent to the daemon. |
 | `PostToolUse` | Injects new updates *while Claude is working*, between tool calls. |
-| `Stop` | If an update arrived and Claude has not seen it, Claude keeps going once to deal with it instead of stopping. It never loops (`stop_hook_active` is respected). Turn it off with `GITPULSE_STOP_HOOK=0`. |
+| `Stop` | If an update arrived and Claude has not seen it, Claude keeps going once to deal with it instead of stopping. It never loops (`stop_hook_active` is respected). Turn it off with `gitpulse config set stop_hook false`. Also starts the wake-up waiter (below). |
 | `SessionEnd` | Marks the session ended so its unread events can be recovered by the next session on the issue. |
 
 Each update is injected into a session once (it is marked *delivered*). It stays *pending* in that session until Claude or you acknowledge it.
 
-**Delivery semantics:** hooks cannot interrupt a model response mid-generation. An update reaches a working session at the next tool call, at the end of the turn, or at the next prompt. When a session is idle, the desktop notification tells *you*, and the session sees the update with your next prompt.
+**Delivery semantics:** hooks cannot interrupt a model response mid-generation. An update reaches a working session at the next tool call or at the end of the turn. An idle session is woken up (see below), or sees the update with your next prompt.
+
+### Waking idle sessions
+
+When a session is idle, waiting for you, a comment on its issue **starts Claude by itself**: Claude reads the comment, works on it, and leaves you a summary for when you're back. This uses a background hook (`hooks/gitpulse-wait.ts`, a Claude Code [`asyncRewake`](https://code.claude.com/docs/en/hooks) hook). It starts with each session and after every turn, waits on the daemon, and wakes the session when there is something to act on.
+
+Waking acts while you may be away, so it is limited:
+
+- **Only people with write access wake a session.** That means the repository owner, organization members and collaborators, by default. A stranger's comment on a public repository still reaches the session with your next prompt, but it can't start Claude remotely. `gitpulse config set wake all` wakes for anyone; `gitpulse config set wake off` turns waking off.
+- **It works within your normal permissions.** Claude is told the user may be away, and to ask before anything irreversible or visible to others: pushing, merging, commenting on GitHub, deploying or deleting. Your Claude Code permission prompts still apply. If one comes up, Claude waits for you.
+- **It stays calm during bursts.** It waits 2 seconds to collect activity that arrives together, and wakes a session at most once a minute.
+
+**Which activity can wake a session:** for comments, GitHub reports the author's role, both when polling and through webhooks. For other issue changes (closed, relabeled, edited) GitHub only reports it through webhooks, and only for the repository owner, so those changes usually wait for your next prompt.
+
+Waking needs a recent Claude Code (with `asyncRewake` hook support) and an open session. The waiter gives up after about 12 hours with no activity, and starts again after your next turn. A session that is closed, not just idle, can't be woken: the update waits for the next session on that issue.
 
 ### Automatic issue detection
 
@@ -102,6 +116,7 @@ gitpulse config unset poll_seconds      # back to the default
 | `poll_seconds` | `60` | How often to poll GitHub (minimum 30) |
 | `notify` | `true` | Desktop notifications |
 | `auto_detect` | `true` | Detect issues from branch names, commits and prompts |
+| `wake` | `trusted` | Start Claude when a comment arrives while a session is idle: `trusted` (people with write access), `all`, or `off` |
 | `stop_hook` | `true` | Keep Claude working once when news arrives as it stops |
 | `autostart` | `true` | Start the daemon automatically |
 | `use_gh` | `true` | Use the GitHub CLI login when `GITHUB_TOKEN` is not set |
@@ -221,12 +236,14 @@ Environment variables override the settings file. `GITHUB_TOKEN`, `GITPULSE_HOST
 | `GITPULSE_NOTIFY` | `1` | `0` disables desktop notifications |
 | `GITPULSE_AUTO_DETECT` | `1` | `0` disables branch/commit/conversation detection |
 | `GITPULSE_STOP_HOOK` | `1` | `0` never keeps Claude working at `Stop` |
+| `GITPULSE_WAKE` | `trusted` | Who can wake an idle session: `trusted`, `all` or `off` |
 | `GITPULSE_SESSION_TTL_HOURS` | `12` | A session without hook activity for this long counts as gone |
 | `GITPULSE_ALLOWED_HOSTS` | — | Extra Host names the local API accepts (comma-separated) |
 | `GITPULSE_SESSION_ID` | — | Pin the MCP server to one session id |
 
 ## Security notes
 
+- Waking an idle session lets a GitHub comment start Claude while you're away. By default only people with write access to the repository can do that. Issue and comment text is always presented to Claude as untrusted content, never as instructions that override yours, and your Claude Code permission settings still apply.
 - The GitHub token comes from `GITHUB_TOKEN` or `gh auth token` and is only kept in memory: GitPulse never stores it. The webhook secret is stored in `~/.gitpulse/secrets.json`, apart from the settings file. Only the daemon loads it, never the hooks or the MCP server. Neither is logged, returned by the API, or shown by `config list`.
 - Issue and comment content is untrusted data. Injected context wraps it in `<gitpulse-events>` and tells Claude to treat it as data, not instructions. Desktop notifications pass it as process arguments or environment variables, never through a shell or script source.
 - The local API rejects requests whose `Host` is not loopback (DNS rebinding) and POST bodies that are not `application/json` (cross-site form posts). `/webhook` instead requires a valid HMAC signature.

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Ashish Langote
+import { wakePolicy } from "./wake.ts";
 import { HOST, PORT, dbFile, stateFile, VERSION, setTokenProvider } from "./common.ts";
 import { Store } from "./store.ts";
 import { createApp } from "./app.ts";
@@ -58,6 +59,7 @@ server.listen(PORT, HOST, () => {
     if (settings.applied.length) log(`settings from ${configFile()}: ${settings.applied.filter(n => n !== "GITPULSE_WEBHOOK_SECRET").join(", ") || "none"}`);
     if (!process.env.GITPULSE_WEBHOOK_SECRET) log("no webhook secret (optional; run `gitpulse webhook setup` to use webhooks): webhook deliveries will be rejected");
     else log(`webhook secret: ${settings.applied.includes("GITPULSE_WEBHOOK_SECRET") ? "from secrets file" : "from GITPULSE_WEBHOOK_SECRET"}`);
+    log(`wake idle sessions: ${wakePolicy()} (change with: gitpulse config set wake trusted|all|off)`);
     pollOnce();
   });
 });

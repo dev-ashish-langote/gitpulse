@@ -123,3 +123,14 @@ test("createPoller skips overlapping runs and reports events to onEvents", async
   await pollOnce();
   assert.equal(seen.length, 1);
 });
+
+test("comments record who wrote them and their role in the repository", async () => {
+  const { store, gh, poll } = setup();
+  await poll();
+  gh.comments.push({ id: 7, user: { login: "maintainer" }, author_association: "MEMBER", body: "please also fix logout",
+    created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z" });
+  const [e] = await poll();
+  assert.equal(e?.actor, "maintainer");
+  assert.equal(e?.association, "MEMBER");
+  assert.equal(store.sessionEvents("S")[0]?.association, "MEMBER", "stored, not just returned");
+});

@@ -31,6 +31,7 @@ interface WatchRow {
 interface EventRow {
   id: string; fingerprint: string; issue_key: string; url: string | null; type: string; summary: string;
   source: string; external_id: string | null; created_at: string; acknowledged_at: string | null; notified_at: string | null;
+  actor: string | null; association: string | null;
 }
 interface SessionRow {
   id: string; cwd: string | null; repo: string | null; branch: string | null; transcript_path: string | null;
@@ -120,7 +121,9 @@ export class Store {
         external_id TEXT,
         created_at TEXT NOT NULL,
         acknowledged_at TEXT,
-        notified_at TEXT
+        notified_at TEXT,
+        actor TEXT,
+        association TEXT
       );
       CREATE INDEX IF NOT EXISTS events_issue ON events(issue_key, created_at);
       CREATE TABLE IF NOT EXISTS sessions (
@@ -146,6 +149,10 @@ export class Store {
       );
       CREATE INDEX IF NOT EXISTS deliveries_event ON deliveries(event_id);
     `);
+    // v0.2 databases predate the actor columns.
+    const cols = new Set(this.many<{ name: string }>("PRAGMA table_info(events)").map(c => c.name));
+    if (!cols.has("actor")) this.db.exec("ALTER TABLE events ADD COLUMN actor TEXT");
+    if (!cols.has("association")) this.db.exec("ALTER TABLE events ADD COLUMN association TEXT");
     this.run("INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", String(SCHEMA_VERSION));
   }
 
@@ -339,9 +346,10 @@ export class Store {
     const fingerprint = event.fingerprint || `${key}:${event.type}:${event.externalId || createdAt}`;
     return this.tx(() => {
       const id = crypto.randomUUID();
-      const inserted = this.run(`INSERT OR IGNORE INTO events(id, fingerprint, issue_key, url, type, summary, source, external_id, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        id, fingerprint, key, event.url, event.type, String(event.summary ?? event.type), event.source || "unknown", event.externalId, createdAt);
+      const inserted = this.run(`INSERT OR IGNORE INTO events(id, fingerprint, issue_key, url, type, summary, source, external_id, created_at, actor, association)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id, fingerprint, key, event.url, event.type, String(event.summary ?? event.type), event.source || "unknown", event.externalId, createdAt,
+        event.actor || null, event.association ? event.association.toUpperCase() : null);
       if (!inserted) return null;
       const recipients = this.many<{ session_id: string }>("SELECT session_id FROM subscriptions WHERE issue_key = ?", key)
         .map(s => s.session_id).filter(s => this.isSessionActive(s));
@@ -463,7 +471,7 @@ function rowToEvent(r: EventRow | undefined): GitPulseEvent | null {
   if (!r) return null;
   return {
     id: r.id, fingerprint: r.fingerprint, issueKey: r.issue_key, url: r.url, type: r.type,
-    summary: r.summary, source: r.source, externalId: r.external_id, createdAt: r.created_at,
+    summary: r.summary, source: r.source, externalId: r.external_id, actor: r.actor ?? null, association: r.association ?? null, createdAt: r.created_at,
     acknowledged: !!r.acknowledged_at, acknowledgedAt: r.acknowledged_at
   };
 }

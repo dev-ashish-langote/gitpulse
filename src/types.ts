@@ -70,6 +70,10 @@ export interface NewEvent {
   url?: string | null;
   externalId?: string | null;
   fingerprint?: string;
+  /** GitHub login of whoever caused the event, when known. */
+  actor?: string | null;
+  /** The actor's relationship to the repository (GitHub author_association: OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE…). */
+  association?: string | null;
 }
 
 export interface GitPulseEvent {
@@ -81,6 +85,8 @@ export interface GitPulseEvent {
   summary: string;
   source: string;
   externalId: string | null;
+  actor: string | null;
+  association: string | null;
   createdAt: string;
   acknowledged: boolean;
   acknowledgedAt: string | null;
@@ -172,6 +178,7 @@ export interface GithubComment {
   id: number;
   body?: string | null;
   user?: { login?: string } | null;
+  author_association?: string;
   html_url?: string;
   created_at?: string;
   updated_at?: string;
@@ -183,7 +190,8 @@ export interface GithubWebhookPayload {
   issue?: GithubIssue;
   pull_request?: GithubIssue;
   comment?: GithubComment;
-  review?: { id?: number; state?: string; user?: { login?: string } };
+  review?: { id?: number; state?: string; user?: { login?: string }; author_association?: string };
+  sender?: { login?: string };
   label?: { name?: string };
   assignee?: { login?: string };
 }
