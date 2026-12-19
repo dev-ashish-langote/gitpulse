@@ -3,9 +3,9 @@
 import os from "node:os";
 import path from "node:path";
 import type { GithubGetResult, IssueRef } from "./types.ts";
-import { createTokenProvider, type TokenProvider } from "./token.ts";
+import { createTokenProvider, type TokenProvider, type TokenSource } from "./token.ts";
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.4.0";
 export const HOST = process.env.GITPULSE_HOST || "127.0.0.1";
 export const PORT = Number(process.env.GITPULSE_PORT || 8787);
 export const BASE_URL = process.env.GITPULSE_URL || `http://${HOST}:${PORT}`;
@@ -50,6 +50,26 @@ export function parseIssueRef(value: unknown): Required<IssueRef> {
 let tokenProvider: TokenProvider = createTokenProvider();
 export function setTokenProvider(p: TokenProvider): void { tokenProvider = p; }
 
+export type GithubProblem = "no-token" | "rejected";
+let tokenRejected = false;
+/** Why GitHub can't be read right now, as far as is known without asking GitHub; null when nothing is wrong. */
+export function githubProblem(): GithubProblem | null {
+  if (tokenProvider.source() === "none") return "no-token";
+  return tokenRejected ? "rejected" : null;
+}
+
+export interface GithubCheck { ok: boolean; source: TokenSource; problem: GithubProblem | "unreachable" | null; error?: string }
+/** Re-reads a missing login and asks GitHub whether the token works. Never returns the token. */
+export async function checkGithub(): Promise<GithubCheck> {
+  if (!tokenProvider.get()) tokenProvider.refresh();
+  try {
+    await githubGet("https://api.github.com/rate_limit"); // free: does not use up the rate limit
+    return { ok: true, source: tokenProvider.source(), problem: null };
+  } catch (e) {
+    return { ok: false, source: tokenProvider.source(), problem: githubProblem() ?? "unreachable", error: clean(errorMessage(e), 200) };
+  }
+}
+
 export async function githubGet<T = unknown>(url: string, etag?: string | null): Promise<GithubGetResult<T>> {
   const token = tokenProvider.get();
   if (!token) throw new Error("No GitHub token: set GITHUB_TOKEN, or log in with the GitHub CLI (gh auth login).");
@@ -61,9 +81,11 @@ export async function githubGet<T = unknown>(url: string, etag?: string | null):
   };
   if (etag) headers["If-None-Match"] = etag;
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) });
+  if (res.status !== 401) tokenRejected = false;
   if (res.status === 304) return { notModified: true, etag };
   // A gh token can change when the user logs in again: pick up the new one and retry once.
   if (res.status === 401 && tokenProvider.refresh()) return githubGet<T>(url, etag);
+  if (res.status === 401) tokenRejected = true;
   if (!res.ok) {
     const body = await res.text();
     throw new Error(`GitHub API ${res.status}: ${body.slice(0, 300)}`);

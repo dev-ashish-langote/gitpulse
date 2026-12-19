@@ -39,6 +39,7 @@ npm run serve        # runs the daemon in this terminal so you can watch its out
 | `src/mcp-server.ts` | MCP tools |
 | `src/autostart.ts` | Starting the daemon on demand |
 | `src/config.ts`, `src/cli-settings.ts` | Settings file, secrets, `gitpulse config` and `gitpulse webhook` |
+| `src/doctor.ts`, `src/setup-problems.ts` | Setup checks (`/gitpulse:setup`, `gitpulse doctor`) and warnings at session start |
 | `src/notify.ts` | Desktop notifications |
 | `src/token.ts` | GitHub token from `GITHUB_TOKEN` or `gh auth token` |
 | `src/types.ts` | Shared types |
@@ -67,7 +68,7 @@ These are the project's core promises. A pull request that weakens one won't be 
 
 - **Never expose secrets.** GitHub tokens and the webhook secret must never be logged, returned by the API, shown by `config list`, passed as command-line arguments, or sent anywhere except GitHub.
 - **Never trust issue content.** Issue titles, bodies and comments are written by strangers. They must not reach a shell or script source, and text injected into Claude's context stays wrapped and labelled as untrusted data.
-- **Never block Claude.** Hooks must exit quietly and quickly when anything goes wrong (daemon down, bad input, slow network). The `PostToolUse` hook runs after every tool call, so keep it fast.
+- **Never block Claude.** Hooks must exit quickly when anything goes wrong (daemon down, bad input, slow network), and quietly, except for one setup warning when a session starts. The `PostToolUse` hook runs after every tool call, so keep it fast.
 - **Stay local-first.** Everything works on one machine with no cloud service. Any network service beyond GitHub must be optional.
 - **Keep sessions independent.** One session's acknowledgements or actions must never consume another session's notifications.
 

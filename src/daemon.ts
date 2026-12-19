@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Ashish Langote
 import { wakePolicy } from "./wake.ts";
-import { HOST, PORT, dbFile, stateFile, VERSION, setTokenProvider } from "./common.ts";
+import { HOST, PORT, dbFile, stateFile, VERSION, setTokenProvider, checkGithub, githubProblem } from "./common.ts";
 import { Store } from "./store.ts";
 import { createApp } from "./app.ts";
 import { createPoller } from "./poller.ts";
-import { createNotifier } from "./notify.ts";
+import { createNotifier, sendNotification } from "./notify.ts";
 import { createTokenProvider } from "./token.ts";
 import { applySettings, configFile } from "./config.ts";
 
@@ -37,7 +37,11 @@ function shutdown(reason: string): void {
   setTimeout(() => process.exit(0), 2000).unref();
 }
 
-const { server } = createApp({ store, notifier, pollOnce, onShutdown: () => shutdown("shutdown requested") });
+const { server } = createApp({
+  store, notifier, pollOnce, githubProblem, checkGithub,
+  testNotification: () => sendNotification("GitPulse", "Test notification: you will see issue updates like this."),
+  onShutdown: () => shutdown("shutdown requested")
+});
 
 server.on("error", (e: NodeJS.ErrnoException) => {
   if (e.code === "EADDRINUSE") {

@@ -7,7 +7,7 @@
       "name": "gitpulse",
       "source": "./",
       "description": "Local-first GitHub issue monitoring: each Claude Code session is told automatically when its assigned issue changes.",
-      "version": "0.3.0"
+      "version": "0.4.0"
     }
   ]
 }

@@ -157,7 +157,8 @@ export interface HookRequest {
 }
 
 export type HookOutput =
-  | { hookSpecificOutput: { hookEventName: string; additionalContext: string } }
+  // systemMessage is shown to the user; additionalContext goes to Claude.
+  | { hookSpecificOutput: { hookEventName: string; additionalContext: string }; systemMessage?: string }
   | { decision: "block"; reason: string }
   | Record<string, never>;
 

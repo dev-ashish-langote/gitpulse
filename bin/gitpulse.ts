@@ -8,6 +8,7 @@ import { BASE_URL, DATA_DIR, errorMessage } from "../src/common.ts";
 import { ensureDaemon } from "../src/autostart.ts";
 import { applySettings, userEnvironment } from "../src/config.ts";
 import { configCommand, webhookCommand } from "../src/cli-settings.ts";
+import { formatReport, runDoctor } from "../src/doctor.ts";
 
 applySettings(); // settings only; secrets stay in the daemon
 
@@ -31,6 +32,7 @@ const usage = () => {
   console.log(`GitPulse local-first GitHub issue monitor
 
 Commands:
+  gitpulse doctor [--notify]                      Check the setup and say how to fix problems (--notify sends a test notification)
   gitpulse serve                                  Run the daemon in this terminal (it also starts automatically)
   gitpulse start                                  Start the daemon in the background if it is not running
   gitpulse shutdown                               Stop the background daemon
@@ -60,6 +62,11 @@ const qs = (extra: Record<string, string> = {}): string => {
 const print = (v: unknown) => console.log(JSON.stringify(v, null, 2));
 try {
   if (cmd === "serve") run("src/daemon.ts");
+  else if (cmd === "doctor") {
+    const report = await runDoctor({ sessionId: session, testNotification: args.includes("--notify") });
+    console.log(formatReport(report));
+    process.exitCode = report.ready ? 0 : 1;
+  }
   else if (cmd === "config") process.exitCode = await configCommand(args);
   else if (cmd === "webhook") process.exitCode = await webhookCommand(args);
   else if (cmd === "start") {

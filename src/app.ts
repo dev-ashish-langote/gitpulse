@@ -3,7 +3,8 @@
 // GitPulse local HTTP API: sessions, routing, webhooks and hook context.
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import crypto from "node:crypto";
-import { issueKey, parseIssueRef, clean, errorMessage, VERSION, HOST } from "./common.ts";
+import { issueKey, parseIssueRef, clean, errorMessage, VERSION, HOST, type GithubCheck, type GithubProblem } from "./common.ts";
+import { problemContext, problemMessage } from "./setup-problems.ts";
 import { snapshotIssue, describeChanges, type PollOnce } from "./poller.ts";
 import type { Store } from "./store.ts";
 import type {
@@ -107,6 +108,12 @@ export interface AppDeps {
   stopHook?: boolean;
   /** Called after POST /shutdown has been answered. */
   onShutdown?: () => void;
+  /** Known problem reading GitHub; sessions are told about it when they start. */
+  githubProblem?: () => GithubProblem | null;
+  /** Asks GitHub whether the token works (GET /diagnostics). */
+  checkGithub?: () => Promise<GithubCheck>;
+  /** Shows a test notification; false when this computer has no way to show one. */
+  testNotification?: () => boolean;
   /** Who may wake an idle session (default: GITPULSE_WAKE, else "trusted"). */
   wake?: WakePolicy;
   /** Wait this long after an event before waking, so a burst of activity wakes the session once. */
@@ -114,7 +121,6 @@ export interface AppDeps {
   /** Minimum time between two wake-ups of the same session. */
   wakeCooldownMs?: number;
 }
-
 
 export interface WebhookResult {
   ignored?: true | string;
@@ -125,7 +131,7 @@ export interface WebhookResult {
 }
 
 export function createApp({ store, notifier = { push() {} }, pollOnce = async () => [], autoDetect, stopHook, onShutdown,
-  wake, wakeSettleMs = 2000, wakeCooldownMs = 60_000 }: AppDeps) {
+  githubProblem = () => null, checkGithub, testNotification, wake, wakeSettleMs = 2000, wakeCooldownMs = 60_000 }: AppDeps) {
   const detectEnabled = autoDetect ?? process.env.GITPULSE_AUTO_DETECT !== "0";
   const stopHookEnabled = stopHook ?? process.env.GITPULSE_STOP_HOOK !== "0";
   const policy = wake ?? wakePolicy();
@@ -266,7 +272,11 @@ export function createApp({ store, notifier = { push() {} }, pollOnce = async ()
     const session = store.getSession(id)!;
     const pending = store.sessionEvents(id, { onlyUndelivered: true });
     const parts: string[] = [];
+    // Webhooks work without a token, so someone using only those has no problem to fix.
+    const found = event === "SessionStart" ? githubProblem() : null;
+    const problem = found === "no-token" && process.env.GITPULSE_WEBHOOK_SECRET ? null : found;
     if (event === "SessionStart") parts.push(sessionIntro(session, policy));
+    if (problem) parts.push(problemContext(problem));
     else if (newly.length) parts.push(`GitPulse now monitors ${newly.join(", ")} for this session (session_id: ${id}). Updates will be reported automatically.`);
     if (pending.length) parts.push(eventsContext(id, pending));
     if (newly.length) pollOnce().catch(() => {});
@@ -279,7 +289,10 @@ export function createApp({ store, notifier = { push() {} }, pollOnce = async ()
     }
     if (!parts.length || !event) return {};
     store.markDelivered(id, pending.map(e => e.id));
-    return { hookSpecificOutput: { hookEventName: event, additionalContext: parts.join("\n\n") } };
+    return {
+      ...(problem ? { systemMessage: problemMessage(problem) } : {}),
+      hookSpecificOutput: { hookEventName: event, additionalContext: parts.join("\n\n") }
+    };
   }
 
   function sessionFromRequest(url: URL, data: JsonBody = {}): string | null {
@@ -309,6 +322,18 @@ export function createApp({ store, notifier = { push() {} }, pollOnce = async ()
       json(res, 200, { ok: true, stopping: true });
       res.on("finish", () => setImmediate(onShutdown));
       return;
+    }
+
+    // Used by `gitpulse doctor`: checks GitHub from the daemon's own environment, then refreshes the watches.
+    if (m === "GET" && p === "/diagnostics") {
+      if (!checkGithub) return json(res, 501, { error: "Diagnostics are not supported by this server" });
+      const github = await checkGithub();
+      if (github.ok) await Promise.race([pollOnce().catch(() => []), new Promise(r => setTimeout(r, 5000).unref())]);
+      return json(res, 200, { github });
+    }
+    if (m === "POST" && p === "/test-notification") {
+      if (!testNotification) return json(res, 501, { error: "Test notifications are not supported by this server" });
+      return json(res, 200, { sent: testNotification() });
     }
 
     if (m === "POST" && p === "/hook") return json(res, 200, hookResponse((await readJson(req)) as Partial<HookRequest>));

@@ -1,6 +1,6 @@
 {
   "name": "gitpulse",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Local-first GitHub issue monitoring and change awareness for Claude Code.",
   "author": {
     "name": "Ashish Langote",

@@ -2,6 +2,39 @@
 
 Local-first GitHub issue monitoring for Claude Code. Every Claude Code session learns automatically when *its* GitHub issue changes, without you asking it to check. GitHub events are stored on the machine running the daemon; no hosted database or GitPulse cloud account is required.
 
+## Quick start
+
+You need [Node.js](https://nodejs.org) 22.18 or newer and the [GitHub CLI](https://cli.github.com).
+
+1. **Log in to GitHub** in a terminal (skip this if you already are):
+
+   ```bash
+   gh auth login
+   ```
+
+2. **Install the plugin** in Claude Code, one command at a time, then start a new session:
+
+   ```text
+   /plugin marketplace add dev-ashish-langote/gitpulse
+   /plugin install gitpulse@gitpulse
+   ```
+
+3. **Check the setup and pick an issue** to follow:
+
+   ```text
+   /gitpulse:setup https://github.com/OWNER/REPO/issues/123
+   ```
+
+That's it. New comments on the issue now reach that session by themselves. On a branch named like `123-fix-login`, GitPulse finds the issue on its own.
+
+Something not working? Run `/gitpulse:setup` again: it says what is wrong and how to fix it.
+
+## What's new in v0.4
+
+- **`/gitpulse:setup`** checks Node.js, the background service, your GitHub login, this session and desktop notifications, and tells you how to fix problems. `gitpulse doctor` does the same in a terminal.
+- **Sessions tell you when GitPulse can't work**, for example when you aren't logged in to GitHub, instead of staying silent.
+- Logging in with `gh auth login` is noticed within about a minute, without restarting anything.
+
 ## What's new in v0.3
 
 - **Idle sessions wake up by themselves.** When someone with write access comments on a session's issue, Claude starts working on it without you typing (see [Waking idle sessions](#waking-idle-sessions)).
@@ -77,7 +110,9 @@ Auto-detected issues are only polled while an active session is assigned to them
 - A GitHub login: either the GitHub CLI (`gh auth login`), or a `GITHUB_TOKEN` with read access to issues and repository metadata
 - Optional: `notify-send` (libnotify) on Linux for desktop notifications
 
-## Install
+## Install from a clone
+
+Most people should use the [quick start](#quick-start). Clone the repository if you want the `gitpulse` terminal command or want to change the code:
 
 ```bash
 git clone https://github.com/dev-ashish-langote/gitpulse.git
@@ -89,7 +124,7 @@ gh auth login        # skip if you are already logged in, or set GITHUB_TOKEN in
 
 Then install the plugin (next section). That's all: **the daemon starts automatically** the first time a Claude Code session starts (or an MCP tool is used), and keeps running in the background for every later session. It writes its output to `~/.gitpulse/daemon.log`.
 
-**GitHub token.** The daemon uses `GITHUB_TOKEN` if it is set, otherwise your GitHub CLI login (`gh auth token`). The token is only held in the daemon's memory, never written to disk or logged. If you log in again with `gh`, the daemon picks up the new token by itself.
+**GitHub token.** The daemon uses `GITHUB_TOKEN` if it is set, otherwise your GitHub CLI login (`gh auth token`). The token is only held in the daemon's memory, never written to disk or logged. If you log in later, or again, with `gh`, the daemon picks up the new token by itself.
 
 To check it from a terminal:
 
@@ -152,16 +187,18 @@ A local marketplace loads the plugin in place, not from a cached copy: run `npm 
 claude --plugin-dir .
 ```
 
-The plugin manifest (`.claude-plugin/plugin.json`) starts the local MCP stdio process and `hooks/hooks.json` registers the session hooks (Node scripts, so they work on Windows without bash or curl). The daemon is a separate background process: the `SessionStart` and `UserPromptSubmit` hooks and the MCP server start it when it isn't answering (the first start adds well under a second). Hooks that run after every tool call never wait for it. If it can't be started, the hooks stay silent and never block Claude.
+The plugin manifest (`.claude-plugin/plugin.json`) starts the local MCP stdio process and `hooks/hooks.json` registers the session hooks (Node scripts, so they work on Windows without bash or curl). The daemon is a separate background process: the `SessionStart` and `UserPromptSubmit` hooks and the MCP server start it when it isn't answering (the first start adds well under a second). Hooks that run after every tool call never wait for it. If it can't be started, you are told once when the session starts; the hooks never block Claude.
 
 Open as many Claude Code sessions as you like, in the same or different repositories. Each one registers itself.
 
 Slash commands:
+- `/gitpulse:setup [issue-url]`: check the setup, fix problems and pick an issue
 - `/gitpulse:watch <issue-url | owner/repo#123>`: assign an issue to this session
 - `/gitpulse:status`: this session's issues and pending updates
 - `/gitpulse:stop <owner/repo#number>`: unassign from this session (or stop everywhere)
 
 MCP tools (all take an optional `session_id`):
+- `gitpulse_setup`: run the setup checks; `test_notification: true` also shows a test notification
 - `gitpulse_watch_issue`: assign and monitor an issue
 - `gitpulse_session_info`: this session's id, issues and pending count
 - `gitpulse_check_updates`: list this session's pending updates; `acknowledge: true` acknowledges them for this session only
@@ -173,6 +210,7 @@ How the MCP server knows which session is calling: the `session_id` argument (th
 ## CLI
 
 ```text
+gitpulse doctor [--notify]                      Check the setup (--notify sends a test notification)
 gitpulse start                                  Start the daemon in the background if it isn't running
 gitpulse serve                                  Run the daemon in this terminal instead
 gitpulse shutdown                               Stop the background daemon
@@ -281,8 +319,10 @@ Shared types live in `src/types.ts`. The tests cover routing, independent acknow
 
 ## Troubleshooting
 
+Start with `/gitpulse:setup` in Claude Code, or `gitpulse doctor` in a terminal. They find most of the problems below.
+
 - `GitPulse daemon unavailable`: run `gitpulse start`, then read `~/.gitpulse/daemon.log`. Check `curl http://127.0.0.1:8787/health`.
-- `No GitHub token`: run `gh auth login` (or set `GITHUB_TOKEN`), then `gitpulse shutdown` so the daemon restarts with it. The error also shows as `lastError` in `gitpulse status`.
+- `No GitHub token`: run `gh auth login`; it is picked up within about a minute. If you set `GITHUB_TOKEN` instead, run `gitpulse shutdown` and start a new session. The error also shows as `lastError` in `gitpulse status`.
 - Changed GitPulse's code or settings: run `gitpulse shutdown`; the next session starts the updated daemon.
 - A session gets no updates: run `gitpulse sessions` to check that the session is registered and the issue is assigned to it.
 - The wrong session id is used by MCP tools: pass `session_id` explicitly. Two sessions in the same directory are resolved to the most recently active one.

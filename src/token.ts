@@ -32,20 +32,27 @@ export const readGhToken: GhTokenReader = () => {
   }
 };
 
-export function createTokenProvider({ env = process.env, readGh = readGhToken }: { env?: Record<string, string | undefined>; readGh?: GhTokenReader } = {}): TokenProvider {
+/** While logged out, look for a new `gh` login at most this often. */
+const RECHECK_MS = 30_000;
+
+export function createTokenProvider({ env = process.env, readGh = readGhToken, now = Date.now }: { env?: Record<string, string | undefined>; readGh?: GhTokenReader; now?: () => number } = {}): TokenProvider {
   let token: string | null = null;
   let source: TokenSource = "none";
   let loaded = false;
+  let loadedAt = 0;
   const load = () => {
     loaded = true;
+    loadedAt = now();
     if (env.GITHUB_TOKEN) { token = env.GITHUB_TOKEN; source = "env"; return; }
     if (env.GITPULSE_USE_GH === "0") { token = null; source = "none"; return; }
     token = readGh();
     source = token ? "gh" : "none";
   };
+  // Logging in with `gh auth login` after the daemon started must work without a restart.
+  const current = () => { if (!loaded || (!token && now() - loadedAt >= RECHECK_MS)) load(); };
   return {
-    get() { if (!loaded) load(); return token; },
-    source() { if (!loaded) load(); return source; },
+    get() { current(); return token; },
+    source() { current(); return source; },
     refresh() {
       if (!loaded) load();
       if (source === "env") return false; // an explicit token is the user's choice; don't second-guess it

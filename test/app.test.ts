@@ -180,7 +180,7 @@ test("MCP server: tools resolve the session and acknowledge only that session", 
   await client.connect(transport);
   try {
     const names = (await client.listTools()).tools.map(t => t.name).sort();
-    assert.deepEqual(names, ["gitpulse_check_updates", "gitpulse_list_watches", "gitpulse_session_info", "gitpulse_stop_watch", "gitpulse_watch_issue"]);
+    assert.deepEqual(names, ["gitpulse_check_updates", "gitpulse_list_watches", "gitpulse_session_info", "gitpulse_setup", "gitpulse_stop_watch", "gitpulse_watch_issue"]);
     const call = async (name: string, args: Record<string, unknown>): Promise<string> => {
       const result = await client.callTool({ name, arguments: args });
       const first = (result.content as Array<{ type: string; text?: string }>)[0];

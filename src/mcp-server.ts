@@ -6,6 +6,7 @@ import { z } from "zod";
 import { BASE_URL, VERSION } from "./common.ts";
 import { ensureDaemon } from "./autostart.ts";
 import { applySettings } from "./config.ts";
+import { runDoctor } from "./doctor.ts";
 
 applySettings(); // settings only; secrets stay in the daemon
 import type { Session, SessionEvent } from "./types.ts";
@@ -108,6 +109,14 @@ server.tool("gitpulse_stop_watch", "Unassign a GitHub issue from this session. W
   const params = new URLSearchParams({ key });
   if (s.id) params.set("session_id", s.id);
   return text(await api<unknown>(`/watch?${params}`, { method: "DELETE" }));
+});
+
+server.tool("gitpulse_setup", "Check that GitPulse is set up correctly (Node.js, background service, GitHub login, this session, waking) and say how to fix what isn't.", {
+  test_notification: z.boolean().optional().default(false).describe("Also show a test desktop notification"),
+  session_id: sessionArg
+}, async ({ test_notification, session_id }) => {
+  const s = await resolveSession(session_id).catch((): ResolvedSession => ({ id: null, how: "none" })); // a daemon that is down is a finding, not an error
+  return text(await runDoctor({ sessionId: s.id, testNotification: test_notification }));
 });
 
 const transport = new StdioServerTransport();

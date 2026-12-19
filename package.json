@@ -1,6 +1,6 @@
 {
   "name": "gitpulse",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Local-first GitHub issue awareness for Claude Code",
   "license": "MIT",
   "author": "Ashish Langote (https://github.com/dev-ashish-langote)",
