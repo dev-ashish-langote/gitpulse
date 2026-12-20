@@ -2,6 +2,10 @@
 
 Local-first GitHub issue monitoring for Claude Code. Every Claude Code session learns automatically when *its* GitHub issue changes, without you asking it to check. GitHub events are stored on the machine running the daemon; no hosted database or GitPulse cloud account is required.
 
+![Example: a teammate comments on a GitHub issue, and the idle Claude Code session following it wakes up, fixes the problem, runs the tests and asks for a review](assets/gitpulse-demo.gif)
+
+*Illustrated example, not a screen recording.*
+
 ## Quick start
 
 You need [Node.js](https://nodejs.org) 22.18 or newer and the [GitHub CLI](https://cli.github.com).
